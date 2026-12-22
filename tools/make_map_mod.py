@@ -1123,6 +1123,9 @@ def package(project_dir: str, name: str, mod_id: str,
     requires.extend(fence_mods)
     if requires:
         info += f"require={','.join(dict.fromkeys(requires))}\n"
+    from knoxbuild.indoor_signs import package_signs
+    info += package_signs(project_dir, mod_root, cells)
+
     os.makedirs(os.path.join(mod_root, "42"), exist_ok=True)
     for where in ("", "common", "42"):
         with open(os.path.join(mod_root, where, "mod.info"), "w",

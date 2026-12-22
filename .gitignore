@@ -34,6 +34,9 @@ output/*
 /vendor/
 knoxmap_config.json
 
+# Optional user-supplied indoor survey files, separate from the generator.
+/local_indoor/
+
 # Building the patched compiler yourself
 worlded/src/
 worlded/build/

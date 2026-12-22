@@ -27,6 +27,7 @@ from .furnishing import _facade_runs
 if TYPE_CHECKING:
     from ..apartment_sections import AccessLayout
     from .core import Plan
+    from .indoor import Survey
     from .furnishing import Building
     from ..tower import TowerCore
 
@@ -44,7 +45,7 @@ def build_building(width: int, height: int, levels: int = 1,
                    party: dict | None = None,
                    entrances: list[tuple[float, float, dict]] | None = None,
                    profile: object | None = None,
-                   mapped: list | dict[int, list] | None = None,
+                   mapped: list | dict[int, list] | Survey | None = None,
                    garage_door: bool = False,
                    approach_edges: tuple | None = None,
                    mapped_lobbies: tuple = (),
@@ -77,6 +78,15 @@ def build_building(width: int, height: int, levels: int = 1,
     rng = random.Random(seed ^ 0x5745)
     settings = settings or Settings()
     private_flats = kind == "apartment" and settings.apartment_layout != "classic" and not hotel
+    from .indoor import Survey, build_survey
+    if isinstance(mapped, Survey):
+        result = build_survey(mapped, width, height, mask, seed, kind, street, entrances, profile, party)
+        if result is not None:
+            return result
+        import warnings
+        warnings.warn(f"Indoor plan does not fit {width}x{height} {kind}, using procedural layout",
+                      RuntimeWarning, stacklevel=2)
+        mapped = None
     mapped_floors = mapped if isinstance(mapped, dict) else {0: mapped or ()}
     surveyed = {}
     if kind == "apartment" and not hotel:
@@ -1356,4 +1366,3 @@ def roof_rects(grid: list[list[int]]) -> list[tuple[int, int, int, int, dict]]:
         }
         rects.append((x0, y0, rw, rh, caps))
     return rects
-

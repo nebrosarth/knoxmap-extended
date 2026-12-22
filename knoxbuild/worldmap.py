@@ -116,6 +116,34 @@ MAX_BUILDING_LABELS = 40
 MIN_PLACE_TILES = 400
 PLACE_CATEGORIES = {"park", "plaza", "cemetery", "sports", "grass", "airfield"}
 
+# Indoor shop names from a digitized Yandex plan become paper-map labels the
+# way building names do, so a shopper can find a shop by name on the map. Only
+# store-like rubrics are kept (shops plus the food court, pharmacy and bank);
+# toilets, ATMs and vending machines stay off so the map stays readable.
+_INDOOR_STORE_AMENITIES = {"cafe", "fast_food", "restaurant", "pharmacy", "bank"}
+_INDOOR_LABEL_SCALE = 0.5
+
+
+def _indoor_store_labels(proj) -> list:
+    """Named indoor POIs from the local plan as paper-map label entries.
+
+    Each kept point becomes a (name, layer, scale, x, y) tuple in projection
+    pixels, exactly the shape ``_write_annotations`` consumes. Never raises: a
+    missing or broken source yields no labels.
+    """
+    from generator.local_indoor import load_local_labels
+    out = []
+    for node in load_local_labels():
+        tags = node.tags
+        name = tags.get("name", "").strip()
+        if not name or not ("shop" in tags or tags.get("amenity") in _INDOOR_STORE_AMENITIES):
+            continue
+        lat, lon = node.geometry[0]
+        x, y = proj.to_px(lat, lon)
+        if 0 <= x < proj.width and 0 <= y < proj.height:
+            out.append((name, "text-building", _INDOOR_LABEL_SCALE, x, y))
+    return out
+
 
 def write(out_dir: str, map_name: str, proj, info: dict,
           buildings: list[tuple[list[tuple[float, float]], str, str]]) -> dict:
@@ -141,6 +169,7 @@ def write(out_dir: str, map_name: str, proj, info: dict,
     for _area, name, poly in named_buildings[:MAX_BUILDING_LABELS]:
         spot = poly.representative_point()
         labels.append((name, "text-building", BUILDING_SCALE, spot.x, spot.y))
+    labels += _indoor_store_labels(proj)
 
     bbox = info.get("bbox") or {}
     cache = os.path.join(out_dir, info["osm_cache"]) if info.get("osm_cache") \

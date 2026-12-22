@@ -1190,6 +1190,25 @@ ESCALATOR_WEST = [
 ]
 ESCALATOR_WEST_W, ESCALATOR_WEST_H = 6, 3
 
+# The walking surface uses the same stairs object as ordinary stairs. These
+# tiles carry the vanilla stairsTW/MW/BW and stairsTN/MN/BN properties.
+ESCALATOR_STAIRS = {"category": "stairs", "tiles": {
+    "West1": "fixtures_escalators_01_000", "West2": "fixtures_escalators_01_001",
+    "West3": "fixtures_escalators_01_002", "North1": "fixtures_escalators_01_008",
+    "North2": "fixtures_escalators_01_009", "North3": "fixtures_escalators_01_010",
+}}
+
+
+def escalator_parts(flight):
+    """The glass sides and landings relative to a native stair object."""
+    x, y, direction = flight
+    steps = {0, 1, 2, 8, 9, 10}
+    west = direction == "W"
+    origin_x, origin_y = (x, y - 1) if west else (x - 1, y)
+    return [(origin_x + dx, origin_y + dy, z, number)
+            for dx, dy, z, number in (ESCALATOR_WEST if west else ESCALATOR_UP)
+            if number not in steps]
+
 
 def escalator_tiles(x: int, y: int, base_level: int = 0,
                     west: bool = False) -> list:

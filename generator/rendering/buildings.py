@@ -265,4 +265,6 @@ def _buildings_geojson(feats: list[OSMFeature],
                          **{k: f.tags[k] for k in ("indoor", "level", "min_level", "location")
                             if k in f.tags}})
                     break
+    from ..local_indoor import attach_plans
+    attach_plans(features)
     return {"type": "FeatureCollection", "features": features}

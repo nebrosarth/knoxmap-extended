@@ -134,12 +134,12 @@ def read_squares(pack: str, names: list[str], lo: int, hi: int,
     }
 
 
-def _sprite_for(name: str, tw: int, tiles_dir):
+def _sprite_for(name: str, tw: int, tiles_dir, signs=None):
     import numpy as np
 
     key = (name, tw)
     hit, cached = _lru_get(_SPRITE_CACHE, key)
-    if hit:
+    if hit and (cached is not None or not signs or name.rsplit("_", 1)[0] not in signs):
         return cached
     resample = Image.BILINEAR if tw <= 16 else Image.LANCZOS
     entry = None
@@ -151,10 +151,14 @@ def _sprite_for(name: str, tw: int, tiles_dir):
         # four rows of four on: bare, snow, spring, summer.
         if sheet_name in SUMMER_SHEETS and idx < 4:
             idx += 12
-        shit, sheet = _lru_get(_SHEETS, sheet_name)
-        if not shit:
-            path = tiles_dir / f"{sheet_name}.png"
-            sheet = Image.open(path).convert("RGBA") if path.exists() else None
+        sheet_hit, sheet = _lru_get(_SHEETS, sheet_name)
+        if not sheet_hit or (sheet is None and signs and sheet_name in signs):
+            if signs and sheet_name in signs:
+                from knoxbuild.indoor_signs import sign_image
+                sheet = sign_image(signs[sheet_name])
+            else:
+                path = tiles_dir / f"{sheet_name}.png"
+                sheet = Image.open(path).convert("RGBA") if path.exists() else None
             _lru_put(_SHEETS, sheet_name, sheet, _MAX_SHEETS)
         if sheet is not None:
             cols = max(1, sheet.width // 128)
@@ -173,10 +177,10 @@ def _sprite_for(name: str, tw: int, tiles_dir):
     return entry
 
 
-def _write_sprite_bank(path: str, names: list[str], tw: int, tiles_dir) -> int:
+def _write_sprite_bank(path: str, names: list[str], tw: int, tiles_dir, signs=None) -> int:
     entries = []
     for name in names:
-        sp = _sprite_for(name, tw, tiles_dir)
+        sp = _sprite_for(name, tw, tiles_dir, signs)
         if sp is not None:
             ox, oy, sw, sh, _pre, _inv, opaque, rgba_u8 = sp
             entries.append((name.encode("utf-8"), ox, oy, sw, sh, 1 if opaque else 0, rgba_u8.tobytes()))
@@ -193,7 +197,7 @@ def _write_sprite_bank(path: str, names: list[str], tw: int, tiles_dir) -> int:
 
 def _render_rust(lots: str, ox: int, oy: int, X: int, Y: int, W: int, H: int,
                  tw: int, max_level: int | None, skip_blends: bool,
-                 tiles_dir, progress=None) -> tuple[bool, Image.Image | None]:
+                 tiles_dir, progress=None, signs=None) -> tuple[bool, Image.Image | None]:
     """Use the Rust `knoxlots` binary when built. Returns (handled, image_or_none)."""
     if os.environ.get("KNOXMAP_PYTHON_RENDER") == "1":
         return False, None
@@ -226,7 +230,7 @@ def _render_rust(lots: str, ox: int, oy: int, X: int, Y: int, W: int, H: int,
         raw_path = os.path.join(tmp, "canvas.raw")
         if progress:
             progress(5, f"Preparing {len(names)} tile sprites…")
-        _write_sprite_bank(spr_path, names, tw, tiles_dir)
+        _write_sprite_bank(spr_path, names, tw, tiles_dir, signs)
         cmd = [str(exe), "render", lots, spr_path, raw_path,
                str(ox), str(oy), str(X), str(Y), str(W), str(H), str(tw)]
         if max_level is not None:
@@ -283,12 +287,23 @@ def render(map_dir: str, X: int, Y: int, W: int, H: int,
         box = _project_box(os.path.join(map_dir, f"{name}.pzw")) or WORLD_ORIGIN_CELLS
         ox, oy = box[0] * 300, box[1] * 300
         lots = os.path.join(map_dir, "lots")
+    wx0, wy0 = ox + X, oy + Y
+    cxs = range(wx0 // CELL, (wx0 + W - 1) // CELL + 1)
+    cys = range(wy0 // CELL, (wy0 + H - 1) // CELL + 1)
+    signs = None
+    if not world:
+        from pathlib import Path
+        from knoxbuild.indoor_signs import compiled_sign_ids, survey_signs
+
+        headers = (Path(lots) / f"{cx}_{cy}.lotheader" for cx in cxs for cy in cys)
+        found = compiled_sign_ids(header for header in headers if header.is_file())
+        signs = survey_signs(map_dir, found)
     tiles_dir = knoxpaths.mapping_tools_dir() / "Tiles" / "2x"
     tw = max(4, round(64 * scale))
     skip_blends = (scale < 0.25)
 
     handled, rust_img = _render_rust(
-        lots, ox, oy, X, Y, W, H, tw, max_level, skip_blends, tiles_dir, progress=progress,
+        lots, ox, oy, X, Y, W, H, tw, max_level, skip_blends, tiles_dir, progress=progress, signs=signs,
     )
     if handled:
         return rust_img
@@ -299,11 +314,8 @@ def render(map_dir: str, X: int, Y: int, W: int, H: int,
     by_z: dict[int, list[tuple[int, int, int, tuple[str, ...]]]] = {}
     intern: dict[tuple[str, ...], tuple[str, ...]] = {}
     top = 0
-    wx0, wy0 = ox + X, oy + Y
     # At very small scales (broad county/town overviews), individual grass blend
     # overlays are sub-pixel and skipping them cuts out over a million alpha-blends.
-    cxs = range(wx0 // CELL, (wx0 + W - 1) // CELL + 1)
-    cys = range(wy0 // CELL, (wy0 + H - 1) // CELL + 1)
     total_cells = max(1, len(cxs) * len(cys))
     done_cells = 0
     for cxw in cxs:
@@ -353,7 +365,7 @@ def render(map_dir: str, X: int, Y: int, W: int, H: int,
     import numpy as np
 
     def sprite_for(name: str):
-        return _sprite_for(name, tw, tiles_dir)
+        return _sprite_for(name, tw, tiles_dir, signs)
 
     # Sprites are shrunk before they are stacked, so a whole district can be
     # drawn: at full size two square kilometres is a 96,000-pixel-wide image.

@@ -1833,7 +1833,8 @@ def _furnish(plan: Plan, storey_rng: random.Random,
     wishlists, and even there it was written to the floor rather than a wall.
     """
     door_tiles = _door_tiles(plan)
-    door_edges = set(plan.doors) | set(plan.open_edge) | set(getattr(plan, "garage_door_tiles", ()))
+    door_edges = (set(plan.doors) | set(plan.open_edge) | set(getattr(plan, "garage_door_tiles", ()))
+                  | set(getattr(plan, "indoor_glass", ())))
     # The lift doors take their stretch of wall: nothing hangs on it.
     for _rect, (lx, ly, ld) in plan.shafts:
         door_edges |= {(lx, ly + i, "W") if ld == "W" else (lx + i, ly, "N")
@@ -3101,6 +3102,8 @@ class Building:
     unplaced_lift_cores: int = 0
     street: str | None = None       # the side the street is on, when known
     entrance_report: tuple[dict, ...] = ()
+    # Surveyed shafts can terminate below a setback. Each has a fixed door.
+    lift_spans: dict = field(default_factory=dict)
 
     def stairs_at(self, level: int) -> list[tuple[int, int, str]]:
         main = self.stairs[level:level + 1] if level >= 0 else []
@@ -3591,12 +3594,13 @@ def _open_up(storey: "Plan", starts: set) -> set:
     rising = getattr(storey, "_stair_rising", None)
     w, h, grid = storey.width, storey.height, storey.grid
     doors = set(storey.doors)
-    if storey.private_flats:
+    detailed = storey.private_flats or getattr(storey, "indoor_survey", False)
+    if detailed:
         doors.update(storey.open_edge)
-    unavailable = storey.holes | storey.stair_steps if storey.private_flats else set()
+    unavailable = storey.holes | storey.stair_steps if detailed else set()
     if rising:
         unavailable = unavailable | rising
-    barriers = storey.railing | storey.party if storey.private_flats else set()
+    barriers = storey.railing | storey.party if detailed else set()
     at: dict = {}
     # What standing on a tile costs: the pieces that would have to go, counted
     # (essentials, secondary, decoration) by the room each one stands in, so
@@ -3886,7 +3890,9 @@ def _doors_off_stairs(building: "Building") -> int:
         return (dxx, dyy) in steps or before in steps
 
     moved = 0
+    default_steps = steps
     for storey in building.storeys:
+        steps = storey.stair_steps or default_steps
         bad = [i for i, door in enumerate(storey.doors) if on_steps(door)]
         if not bad:
             continue
@@ -4366,7 +4372,8 @@ def _off_the_tall_furniture(storey: Plan) -> int:
 
 def _add_stair_railings(building: "Building") -> None:
     """Place a railing along the open side of each upper-floor stair cutout."""
-    for lvl, (sx, sy, sd) in enumerate(building.stairs):
+    for lvl, (sx, sy, sd) in ((z, flight) for z in range(len(building.storeys)-1)
+                              for flight in building.stairs_at(z)):
         floor_idx = lvl + 1
         if floor_idx >= len(building.storeys):
             continue
@@ -4380,7 +4387,7 @@ def _add_stair_railings(building: "Building") -> None:
         ]
         # On the top floor there is no next flight rising from the far end of
         # the cutout, so wrap the railing across that end to close the hole.
-        if floor_idx == len(building.storeys) - 1:
+        if (sx, sy, sd) not in building.stairs_at(floor_idx):
             end_edge = (sx, sy + STAIR_RUN - 1, "N") if sd == "N" else (sx + STAIR_RUN - 1, sy, "W")
             candidates.append(end_edge)
         for edge in candidates:

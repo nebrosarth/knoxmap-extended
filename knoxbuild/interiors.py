@@ -210,6 +210,19 @@ def _front_side(plan, idx: int, cells: set, street: str | None) -> str:
             # A wall shared with the next building is no shop front.
             if not L._room_at(plan, x + dx, y + dy) and edge[s](x, y) not in plan.party:
                 counts[s] += 1
+    if getattr(plan, "indoor_survey", False):
+        # Real mall shops face the gallery. Use the actual shop opening even
+        # where the external wall is longer than the shop frontage.
+        public = {i for i, room in enumerate(plan.rooms, 1)
+                  if room.kind in ("hall", "concourse")}
+        facing = {s: 0 for s in STEP}
+        openings = set(plan.doors) | set(plan.open_edge)
+        for x, y in cells:
+            for side, (dx, dy) in STEP.items():
+                if L._room_at(plan, x + dx, y + dy) in public:
+                    facing[side] += 1 + 8 * (edge[side](x, y) in openings)
+        if any(facing.values()):
+            return max(facing, key=facing.get)
     if street in counts and counts[street] >= 3:
         return street
     for x, y, d in plan.doors:
@@ -591,6 +604,22 @@ def furnish_store(plan, idx: int, room, rng: random.Random, door_tiles: set,
     """Fit out a shop's sales floor. False if the room is too small to."""
     kind = room.kind
     spec = STORES[kind]
+    phone_shop = getattr(room, "tenant_category", "") == "urban-service-phoneshop"
+    if phone_shop:
+        spec = {"rows": "shop_display", "aisles": ["shop_display"],
+                "wall": ["shop_shelf_white", "shop_display"],
+                "back": ["shop_shelf_white", "shop_display"],
+                "counter": "shop_counter", "front": ["shop_case", "plant"]}
+    if getattr(plan, "indoor_survey", False) and kind in ("giftstore", "toystore", "generalstore"):
+        # Non-food boutiques should never inherit convenience-store fridges.
+        spec = {**spec, "back": ["shop_shelf_white", "shop_display"],
+                "wall": ["shop_shelf_white", "shop_display"],
+                "aisles": ["shop_display", "shop_shelf_white"],
+                "rows": "shop_display", "front": ["shop_case", "plant"]}
+    if getattr(plan, "indoor_survey", False) and kind == "gardenstore":
+        spec = {**spec, "back": ["plant", "shop_shelf_wood"],
+                "wall": ["plant", "shop_shelf_wood"], "rows": "plant",
+                "aisles": ["plant", "shop_shelf_wood"], "counter": "shop_counter"}
     interior = getattr(plan.profile, "interior", None)
     if interior:
         spec = {k: ru_interiors.apply_wishlist(interior, plan.kind, kind, v, rng)
@@ -602,7 +631,7 @@ def furnish_store(plan, idx: int, room, rng: random.Random, door_tiles: set,
     floor = _StoreFloor(plan, idx, cells, front, door_tiles, keep_clear)
     if kind == "jewelrystore":
         return _furnish_jewelrystore(floor)
-    if kind == "electronicsstore":
+    if kind == "electronicsstore" and not phone_shop:
         return _furnish_electronicsstore(floor)
     if kind == "gunstore":
         return _furnish_gunstore(floor, rng)

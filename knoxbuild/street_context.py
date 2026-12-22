@@ -35,6 +35,22 @@ MAPPED_ROOM_KINDS = {
     "library": "library",
     "laboratory": "schoollab",
     "stairs": "hall",
+    # Shop categories on surveyed indoor polygons.
+    "urban-foodservice-restaurant": "restaurantdining",
+    "urban-foodservice-coffee-shop": "cafe",
+    "urban-foodservice-fastfood": "cafe",
+    "urban-med-pharmacy": "pharmacy",
+    "urban-shopping-grocery": "grocery",
+    "urban-shopping-book": "bookstore",
+    "urban-shopping-toy": "toystore",
+    "urban-shopping-fashion": "clothingstore",
+    "urban-shopping-appliances": "electronicsstore",
+    "urban-service-phoneshop": "electronicsstore",
+    "urban-shopping-flowers": "gardenstore",
+    "urban-shopping-perfumery": "giftstore",
+    "urban-service-toilet": "bathroom",
+    "urban-money-pawnshop": "generalstore",
+    "urban-leisure-entertainment": "generalstore",
 }
 
 
@@ -442,6 +458,23 @@ def mapped_rooms_by_floor(entries, storeys):
         for level in _indoor_storeys(room, storeys):
             floors.setdefault(level, []).append(room)
     return floors
+
+
+def plan_storey_floors(entries):
+    """Only explicit plan sources use the one-based numbering convention."""
+    floors = {}
+    for entry in entries:
+        if entry.get("source") != "yandex-vmap3-local":
+            continue
+        try:
+            level = int(str(entry.get("level")))
+        except ValueError:
+            continue
+        if level > 0:
+            floors.setdefault(level - 1, []).append(entry)
+    if not floors or len(floors) != max(floors) + 1:
+        return None
+    return floors, len(floors)
 
 
 def _party_walls(owner: np.ndarray, me: int, x0: int, y0: int, mask: np.ndarray,

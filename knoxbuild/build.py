@@ -1055,6 +1055,7 @@ from .street_context import (  # noqa: F401
     _street_finder,
     mapped_rooms_by_floor,
     on_main_street,
+    plan_storey_floors,
 )
 
 
@@ -1143,6 +1144,8 @@ def _make_one(job: tuple, room_limit: int | None = None) -> tuple:
         # a house planned whole by the room solver (Settings.room_solver), when
         # it is on and the house fits; anything else is laid out as always
         from . import room_solver
+        from .layout.indoor import Survey
+        surveyed = isinstance(mapped, Survey)
         plan = None
         if site is not None:
             from .layout.mixed_ground import build_site
@@ -1153,15 +1156,15 @@ def _make_one(job: tuple, room_limit: int | None = None) -> tuple:
                     raise
                 # The classic layout the block would have had: one plan, no sections.
                 settings = replace(settings, apartment_layout="classic")
-        elif room_solver.wanted(settings):
+        elif not surveyed and room_solver.wanted(settings):
             try:
                 plan = room_solver.plan_for_job(job)
             except Exception:  # noqa: BLE001 - that house keeps Build's own layout
                 plan = None
-        if style and "plan" in style.get("uk_rooms", ()):
+        if not surveyed and style and "plan" in style.get("uk_rooms", ()):
             from .uk import rooms
             plan = rooms.plan_for_job(job)
-        if style and style.get("superstore"):
+        if not surveyed and style and style.get("superstore"):
             from . import grocery_stores
             plan = grocery_stores.plan_for_job(job)
         if plan is None:
@@ -1188,7 +1191,11 @@ def _make_one(job: tuple, room_limit: int | None = None) -> tuple:
         if basement is not None:
             from . import basements
             # Before the house is written: the stairs down open its ground floor.
-            below = basements.plan_basement(plan, basement, seed, settings)
+            if surveyed and -1 in mapped.floors:
+                from .layout.indoor import surveyed_basement
+                below = surveyed_basement(plan, basement, mapped, seed)
+            if below is None:
+                below = basements.plan_basement(plan, basement, seed, settings)
         # After thinning and the basement, so the rooms checked are the rooms
         # that will be in the file.
         problems = _layout_problems(plan, kind, below)
@@ -1486,6 +1493,8 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
     if settings.terrain_only:
         geo = {**geo, "features": []}
 
+    from generator.local_indoor import attach_plans
+    attach_plans(geo["features"])
     bbox = info["bbox"]
     proj = _proj_override or Projector.build(
         bbox["south"], bbox["west"], bbox["north"],
@@ -2109,8 +2118,13 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
               ground_override = None
           ground_mode = ground_override or here.apartment_ground_floor
           ground_rooms = [room for room in mapped if ground_entrance(room)]
-          indoor_by_floor = mapped_rooms_by_floor(mapped, levels)
-          planned_flats = ((here.apartment_layout != "classic" or ground_mode != "auto"
+          plan_floors = plan_storey_floors(mapped) if not oversize else None
+          if plan_floors:
+              indoor_by_floor, levels = plan_floors
+              levels = min(levels, here.max_levels)
+          else:
+              indoor_by_floor = mapped_rooms_by_floor(mapped, levels)
+          planned_flats = (not plan_floors and (here.apartment_layout != "classic" or ground_mode != "auto"
                             or ground_override is not None)
                            and special == "apartment"
                            and not (hotel or oversize)
@@ -2137,7 +2151,7 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
               if len(stock_units) > 1:
                   basement_roll_spans[len(jobs)] = len(stock_units)
               units = [fp]
-          elif grocery:
+          elif grocery or plan_floors:
               units = [fp]
           else:
               # Terraces and rows of shops share one mapped footprint. The
@@ -2147,7 +2161,11 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
                                 split=not settings.max_buildings, region=region)
           if oversize:
               split_large += 1
-          if special == "apartment" or any(level > 0 for level in indoor_by_floor):
+          if plan_floors:
+              from .layout.indoor import project_survey
+              unit_mapped = [project_survey(mapped, feat["properties"].get("indoor_details", ()),
+                                             fp, proj, levels)]
+          elif special == "apartment" or any(level > 0 for level in indoor_by_floor):
               unit_rooms = {z: _rooms_by_unit(entries, fp, units, proj,
                                               round_points=special != "apartment")
                             for z, entries in indoor_by_floor.items() if entries and not planned_flats}

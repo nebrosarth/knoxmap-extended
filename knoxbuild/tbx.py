@@ -677,6 +677,11 @@ def render_tbx(plan: Plan | Building, name: str,
         for level, tiles in mosaic_dressing(storeys, random.Random(f"{name}:mosaic")).items():
             for pos, tile in tiles.items():
                 user_tiles.setdefault(level, {}).setdefault(pos, tile)
+    for level, storey in enumerate(storeys):
+        if storey.escalator_tiles:
+            user_tiles.setdefault(level, {}).update(storey.escalator_tiles)
+    escalator_idx = (_add(entries, C.ESCALATOR_STAIRS)
+                     if any(s.escalator_steps for s in storeys) else 0)
     # A depth-three flat roof walls in its storey with the cap entry's
     # CapGap tiles, which BuildingTemplates.txt sets to stucco - every top
     # floor came out stucco whatever the building was made of. Give each
@@ -859,11 +864,28 @@ def render_tbx(plan: Plan | Building, name: str,
                     chosen = floor_rng.choice(options)
                 flat_floors[id(room)] = _add(entries, C.floor_entry(chosen))
 
+    # Each named tenant can have its own shopfloor finishes. Keep the game's
+    # room names and loot distributions; use a different finish per tenant.
+    boutique_floors = ("tile_grey", "tile_cream", "tile_white", "civic_pale")
+    for room in building.rooms:
+        if not getattr(room, "tenant", ""):
+            continue
+        tenant_rng = random.Random(f"{name}:{room.tenant}:finishes")
+        if room.kind in ("giftstore", "electronicsstore", "clothingstore", "generalstore"):
+            flat_floors[id(room)] = _add(entries, C.floor_entry(tenant_rng.choice(boutique_floors)))
+            flat_walls[id(room)] = tenant_rng.choice(palette)
+
     # Every tile entry has to be in the table before the table is written:
     # one added later indexes past the end of it.
     rails = any(st.railing for st in storeys)
     rail_idx = _add(entries, C.RAILING) if rails else 0
     rail_ext_idx = _add(entries, C.RAILING_EXT) if rails else 0
+    glass_idx = glass_exterior = 0
+    if any(getattr(st, "indoor_glass", ()) for st in storeys):
+        panes = {"West": "walls_commercial_01_032", "North": "walls_commercial_01_033",
+                 "NorthWest": "walls_commercial_01_034", "SouthEast": "walls_commercial_01_035"}
+        glass_idx = _add(entries, {"category": "interior_walls", "tiles": panes})
+        glass_exterior = _add(entries, {"category": "exterior_walls", "tiles": panes})
     balcony_floor = (_add(entries, C.floor_entry("concrete"))
                      if any(r.is_balcony for r in building.rooms) else 0)
     pier_wall = 0
@@ -914,6 +936,27 @@ def render_tbx(plan: Plan | Building, name: str,
             out.append("  </entry>")
         out.append(" </furniture>")
 
+    from .indoor_signs import sign_sheet, sign_tiles
+    sign_defs = {}
+    for storey in storeys:
+        for sign in getattr(storey, "indoor_signs", ()):
+            key = sign_sheet(sign)
+            if key in sign_defs:
+                continue
+            index = len(roles) + len(sign_defs)
+            sign_defs[key] = index
+            direction = sign.edges[0][2]
+            out.append(" <furniture" + _attrs([
+                ("layer", "WallFurniture"), ("knoxmapSign", sign.name),
+                ("knoxmapKind", sign.kind), ("knoxmapDirection", direction),
+                ("knoxmapWidth", len(sign.edges))]) + ">")
+            out.append(f'  <entry orient="{direction}">')
+            for i, tile in enumerate(sign_tiles(sign)):
+                dx, dy = (i, 0) if direction == "N" else (0, i)
+                out.append(f'   <tile x="{dx}" y="{dy}" name={quoteattr(tile)}/>')
+            out.append("  </entry>")
+            out.append(" </furniture>")
+
     names = sorted({t for tiles in user_tiles.values() for t in tiles.values()})
     name_idx = {t: str(i + 1) for i, t in enumerate(names)}
     role_idx = {r: i for i, r in enumerate(roles)}
@@ -936,7 +979,7 @@ def render_tbx(plan: Plan | Building, name: str,
 
     used = " ".join(str(i) for i in range(1, len(entries) + 1))
     out.append(f" <used_tiles>{used}</used_tiles>")
-    used_f = " ".join(str(i) for i in range(len(roles)))
+    used_f = " ".join(str(i) for i in range(len(roles)+len(sign_defs)))
     out.append(f" <used_furniture>{used_f}</used_furniture>")
 
     for room in building.rooms:
@@ -1069,6 +1112,16 @@ def render_tbx(plan: Plan | Building, name: str,
                 ("ExteriorTrim", 0), ("InteriorTrim", 0), ("x", x), ("y", y),
                 ("dir", "N" if d == "W" else "W"), ("Tile", 0)]) + "/>")
 
+        if glass_idx:
+            for d, fixed, start, length in _edge_runs(
+                set(getattr(storey, "indoor_glass", ())) - set(storey.doors) - storey.open_edge
+            ):
+                x, y = (fixed, start) if d == "W" else (start, fixed)
+                out.append("  <object" + _attrs([
+                    ("type", "wall"), ("length", length), ("InteriorTile", glass_idx),
+                    ("ExteriorTrim", 0), ("InteriorTrim", 0), ("x", x), ("y", y),
+                    ("dir", "N" if d == "W" else "W"), ("Tile", glass_exterior)]) + "/>")
+
         if storey.railing and rail_idx:
             for d, fixed, start, length in _edge_runs(storey.railing):
                 x, y = (fixed, start) if d == "W" else (start, fixed)
@@ -1111,6 +1164,12 @@ def render_tbx(plan: Plan | Building, name: str,
                      ("orient", orient), ("x", x), ("y", y)]
             out.append(f"  <object{_attrs(attrs)}/>")
 
+        for sign in getattr(storey, "indoor_signs", ()):
+            x, y, direction = sign.edges[0]
+            out.append("  <object" + _attrs([
+                ("type", "furniture"), ("FurnitureTiles", sign_defs[sign_sheet(sign)]),
+                ("orient", direction), ("x", x), ("y", y)]) + "/>")
+
         # A staircase belongs to the storey it rises from; the reader puts the
         # opening in the floor above by itself. Only N and W are valid
         # directions - Stairs::bounds returns an empty rect for anything else,
@@ -1138,7 +1197,8 @@ def render_tbx(plan: Plan | Building, name: str,
                 has_upper = False
             if has_upper:
                 flight_stairs_idx = (
-                    C.stairs_for_kind(storey.kind, stairs_rng)
+                    escalator_idx if (sx, sy, sdir) in storey.escalator_steps
+                    else C.stairs_for_kind(storey.kind, stairs_rng)
                     if is_basement
                     else stairs_idx
                 )

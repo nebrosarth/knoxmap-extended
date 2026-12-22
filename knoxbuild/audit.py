@@ -187,14 +187,20 @@ def audit(building, kind):
             if inside - covered:
                 problems["building with a hole in its roof"] += 1
     # Lifts: the mod finds a shaft by its doors at the same square on every
-    # floor, so every storey needs the same shaft and a door hung on it.
+    # served floor. Surveyed shafts can stop below a setback.
     shafts = [[r for r, _d in s.shafts] for s in building.storeys]
-    if any(shafts):
-        if len({tuple(x) for x in shafts}) != 1:
+    spans = getattr(building, "lift_spans", {})
+    if any(shafts) or spans:
+        if spans:
+            for z, storey in enumerate(building.storeys):
+                expected = {lift for lift, (lo, hi) in spans.items() if lo <= z <= hi}
+                if set(storey.shafts) != expected:
+                    problems["lift shaft moves between floors"] += 1
+        elif len({tuple(x) for x in shafts}) != 1:
             problems["lift shaft moves between floors"] += 1
         for s in building.storeys:
             doors = [f for f in s.furniture if f[0] == "elevator_door"]
-            if len(doors) != len(s.shafts):
+            if len(doors) != len(s.shafts) or (spans and {d[1:] for d in doors} != {d for _, d in s.shafts}):
                 problems["floor without lift doors"] += 1
                 continue
             for _r, lx, ly, ld in doors:
@@ -276,7 +282,8 @@ def basement_unreached(basement) -> tuple[int, int]:
                 adj[pair[1]].add(pair[0])
         sx, sy, _d = basement.building.stairs[0]
         start = s.grid[sy][sx] or next((i for i in range(1, n + 1)), 0)
-        seen, stack = {start}, [start]
+        sealed = {i for i, room in enumerate(s.rooms, 1) if room.is_shaft}
+        seen, stack = {start} | sealed, [start]
         while stack:
             for nx in adj.get(stack.pop(), set()) - seen:
                 seen.add(nx)

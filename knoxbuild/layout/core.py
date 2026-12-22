@@ -53,6 +53,8 @@ class Room:
     access_role: str | None = None
     # A flat's WC: a bathroom-kind room that holds a toilet and a sink only.
     wc: bool = False
+    tenant: str = field(default="", kw_only=True)
+    tenant_category: str = field(default="", kw_only=True)
 
     @property
     def is_balcony(self) -> bool:
@@ -89,6 +91,14 @@ class Plan:
     # rooms; a plan somebody drew has none, and the pieces that look like one
     # are rooms they meant (knoxbuild/designer.py).
     drawn: bool = False
+    # Surveyed shops can open directly onto a gallery without a door.
+    indoor_survey: bool = field(default=False, kw_only=True)
+    # Interior glass display panels and generated wall signs, on canonical wall edges.
+    indoor_glass: set = field(default_factory=set, kw_only=True)
+    indoor_signs: list = field(default_factory=list, kw_only=True)
+    # Surveyed escalators use real stair objects plus the separate glass and landings.
+    escalator_steps: set = field(default_factory=set, kw_only=True)
+    escalator_tiles: dict = field(default_factory=dict, kw_only=True)
     # Squares deliberately left open to the storey below: the hole in an
     # upper floor of a mall, so the concourse is one space several storeys
     # tall and you can see the ground floor from the gallery. They belong to
