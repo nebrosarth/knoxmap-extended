@@ -245,11 +245,7 @@ TILE_ENTRIES = [{'category': 'exterior_walls',
  {'category': 'stairs',
   'tiles': {'West1': 'fixtures_stairs_01_064', 'West2': 'fixtures_stairs_01_065',
             'West3': 'fixtures_stairs_01_066', 'North1': 'fixtures_stairs_01_072',
-            'North2': 'fixtures_stairs_01_073', 'North3': 'fixtures_stairs_01_074'}},
- {'category': 'stairs',
-  'tiles': {'West1': 'fixtures_stairs_01_080', 'West2': 'fixtures_stairs_01_081',
-            'West3': 'fixtures_stairs_01_082', 'North1': 'fixtures_stairs_01_088',
-            'North2': 'fixtures_stairs_01_089', 'North3': 'fixtures_stairs_01_090'}}]
+            'North2': 'fixtures_stairs_01_073', 'North3': 'fixtures_stairs_01_074'}}]
   
  
 EXTERIOR_WALL = 1
@@ -264,13 +260,14 @@ STAIRS_WOOD_WHITE = 24
 STAIRS_METAL_INDUSTRIAL = 25
 STAIRS_CONCRETE_METAL = 26
 STAIRS_CARPET_RED = 27
-STAIRS_COMMERCIAL_LIGHT = 28
 
+# fixtures_stairs_01_80-82 and _88-90 are decorative in Build 42; they lack
+# the stairsB/M/T properties that let a player change height.
 RESIDENTIAL_STAIRS = (STAIRS, STAIRS_WOOD_BROWN, STAIRS_WOOD_DARK, STAIRS_WOOD_WHITE)
 INDUSTRIAL_STAIRS = (STAIRS_METAL_INDUSTRIAL, STAIRS_CONCRETE_METAL)
-COMMERCIAL_STAIRS = (STAIRS_CONCRETE_METAL, STAIRS_COMMERCIAL_LIGHT, STAIRS_METAL_INDUSTRIAL)
+COMMERCIAL_STAIRS = (STAIRS_CONCRETE_METAL, STAIRS_METAL_INDUSTRIAL)
 RETAIL_STAIRS = (STAIRS, STAIRS_WOOD_BROWN, STAIRS_WOOD_DARK, STAIRS_WOOD_WHITE,
-                 STAIRS_COMMERCIAL_LIGHT, STAIRS_CARPET_RED)
+                 STAIRS_CARPET_RED)
 FORMAL_STAIRS = (STAIRS_CARPET_RED, STAIRS_WOOD_DARK, STAIRS_WOOD_BROWN)
 
 STAIR_CHOICES: dict[str, tuple[int, ...]] = {
@@ -289,10 +286,10 @@ STAIR_CHOICES: dict[str, tuple[int, ...]] = {
     "basement_school": INDUSTRIAL_STAIRS,
     "basement_medical": INDUSTRIAL_STAIRS,
     "basement_police": INDUSTRIAL_STAIRS,
-    "offices": (STAIRS_COMMERCIAL_LIGHT, STAIRS_CONCRETE_METAL, STAIRS_WOOD_DARK),
-    "mall": (STAIRS_COMMERCIAL_LIGHT, STAIRS_CONCRETE_METAL, STAIRS_CARPET_RED),
+    "offices": (STAIRS_CONCRETE_METAL, STAIRS_METAL_INDUSTRIAL, STAIRS_WOOD_DARK),
+    "mall": (STAIRS_CONCRETE_METAL, STAIRS_METAL_INDUSTRIAL, STAIRS_CARPET_RED),
     "stadium": COMMERCIAL_STAIRS,
-    "library": (STAIRS_WOOD_DARK, STAIRS_COMMERCIAL_LIGHT, STAIRS_CARPET_RED),
+    "library": (STAIRS_WOOD_DARK, STAIRS_CARPET_RED),
     "basement_mall": INDUSTRIAL_STAIRS,
     "retail": RETAIL_STAIRS,
     "shop": RETAIL_STAIRS,

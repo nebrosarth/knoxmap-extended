@@ -185,6 +185,24 @@ class FurnitureStairsTests(unittest.TestCase):
         b = small_building(self.floors([dict(type="stairs", x=2, y=-1, dir="N", Tile=3)], upper=True))
         self.assertEqual([level_tiles(b, 0)[(2, y)][-1] for y in (0, 1, 2)], ["sn3", "sn2", "sn1"])
 
+    def test_stair_palette_uses_functional_vanilla_tiles(self):
+        from knoxbuild import catalog as C
+
+        # Build 42 defines stairsB/M/T on these seven sets. The visually
+        # similar set starting at 80 lacks those properties entirely.
+        valid_bases = {0, 3, 16, 19, 32, 48, 64}
+        for choices in (C.RESIDENTIAL_STAIRS, *C.STAIR_CHOICES.values()):
+            for index in choices:
+                entry = C.TILE_ENTRIES[index - 1]
+                self.assertEqual(entry["category"], "stairs")
+                tiles = entry["tiles"]
+                base = int(tiles["West1"].rsplit("_", 1)[1])
+                self.assertIn(base, valid_bases)
+                for direction, offset in (("West", 0), ("North", 8)):
+                    for step in (1, 2, 3):
+                        self.assertEqual(tile_name(tiles[f"{direction}{step}"]),
+                                         f"fixtures_stairs_01_{base + offset + step - 1}")
+
     def test_furniture_layers_stack_in_buildinged_order(self):
         furn = [
             {"layer": "", "orients": {"N": [(0, 0, "table")]}},                               # 0 ordinary
