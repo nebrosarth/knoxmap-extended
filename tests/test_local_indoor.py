@@ -205,6 +205,56 @@ class LocalIndoor(unittest.TestCase):
             for x, y, delta, number in C.escalator_parts(flight):
                 self.assertIn(f"fixtures_escalators_01_{number}", levels[z + delta][x, y])
 
+    def test_escalator_markers_are_paired_once_across_floors(self):
+        from knoxbuild.layout.indoor import Survey, _escalator_matches
+
+        def markers(*points):
+            return [("escalator", "hall", [p], []) for p in points]
+
+        survey = Survey({-1: markers((38, 20)), 0: markers((28, 20), (20, 20)),
+                         1: markers((20, 20), (12, 20)), 2: markers((12, 20))})
+        self.assertEqual(dict(_escalator_matches(survey)),
+                         {0: [(20, 20)], 1: [(12, 20)], -1: [(33, 20)]})
+
+    def test_large_unnamed_shop_gets_stocked_aisles(self):
+        from knoxbuild.layout.indoor import Survey
+        from knoxbuild.layout.furnishing import _cells_for
+
+        outline = [(0, 0), (50, 0), (50, 35), (0, 35), (0, 0)]
+        shop = [(2, 2), (43, 2), (43, 28), (2, 28), (2, 2)]
+        survey = Survey({0: [("outline", "hall", outline, []),
+                             ("area", "generalstore", shop, [])]})
+        building = build_building(50, 35, levels=1, kind="mall", mapped=survey, seed=18)
+        ground = building.storeys[0]
+        shop_index = ground.grid[10][10]
+        self.assertEqual(ground.rooms[shop_index - 1].kind, "generalstore")
+        self.assertFalse(ground.rooms[shop_index - 1].tenant)
+        shelves = [p for f in ground.furniture if f[0] == "shop_aisle" for p in _cells_for(*f)
+                   if ground.grid[p[1]][p[0]] == shop_index and 6 < p[0] < 38 and 6 < p[1] < 23]
+        self.assertGreater(len(shelves), 60)
+
+        survey.floors[0][1] = ("area", "bookstore", shop, [])
+        building = build_building(50, 35, levels=1, kind="mall", mapped=survey, seed=18)
+        self.assertIn("bookshelf", {f[0] for f in building.storeys[0].furniture})
+
+    def test_basement_can_have_a_separate_stairwell(self):
+        from knoxbuild.basements import BasementSpec
+        from knoxbuild.layout.access import stair_tiles
+        from knoxbuild.layout.indoor import Survey, surveyed_basement
+
+        ground = [(0, 0), (36, 0), (36, 28), (0, 28), (0, 0)]
+        below = [(24, 0), (36, 0), (36, 28), (24, 28), (24, 0)]
+        above = [("outline", "hall", ground, []), ("stairs", "hall", [(7, 7)], [])]
+        survey = Survey({-1: [("outline", "hall", below, []), ("stairs", "hall", [(30, 7)], [])],
+                         0: above, 1: above})
+        mask = np.ones((28, 36), dtype=bool)
+        building = build_building(36, 28, levels=2, kind="terminal", mapped=survey, seed=18)
+        basement = surveyed_basement(building, BasementSpec("large", "terminal", 1, 0, 0, mask), survey, 18)
+        self.assertIsNotNone(basement)
+        flight = basement.building.stairs[0]
+        self.assertNotIn(flight, building.stairs_at(0))
+        self.assertTrue(set(stair_tiles(flight)[2:-1]) <= building.storeys[0].holes)
+
     def test_incomplete_plan_leaves_ordinary_building_alone(self):
         write_plan(
             self.folder,

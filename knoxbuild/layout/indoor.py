@@ -172,7 +172,7 @@ class Floor:
             else (parts[0] if parts else set())
         )
         self.owners = dict.fromkeys(self.cells, 0)
-        self.kinds = ["concourse" if kind == "mall" else "hall"]
+        self.kinds = [{"mall": "concourse", "terminal": "terminal"}.get(kind, "hall")]
         for use, tiles in sorted(areas, key=lambda a: -len(a[1])):
             self.paint(tiles & self.cells, use)
 
@@ -262,16 +262,18 @@ class Floor:
             tiles_by_room[plan.grid[y][x]].append((x, y))
         for name, kind, category, (cx, cy) in self.tenants:
             for index, room in enumerate(plan.rooms, 1):
-                if room.kind != kind:
+                generic = room.kind == "generalstore" and room.kind != kind
+                if room.kind != kind and not generic:
                     continue
                 distance = min((hypot(max(x-cx, 0, cx-x-1), max(y-cy, 0, cy-y-1))
                                 for x,y in tiles_by_room[index]), default=100)
-                if distance <= 2:
-                    candidates.append((distance, name, category, index))
+                if distance <= (0.5 if generic else 2):
+                    candidates.append((distance + (0.25 if generic else 0), name, kind, category, index))
         used = set()
-        for _, name, category, index in sorted(candidates):
+        for _, name, kind, category, index in sorted(candidates):
             if name in used or plan.rooms[index-1].tenant:
                 continue
+            plan.rooms[index-1].kind = kind
             plan.rooms[index-1].tenant = name
             plan.rooms[index-1].tenant_category = category
             used.add(name)
@@ -358,14 +360,14 @@ def _flight(lower, upper, anchor, required):
     return flight
 
 
-def _stairs(lower, upper):
+def _stairs(lower, upper, escalators):
     anchors = []
     for role in ("stairs", "fire-stairs"):
         for x, y in lower.anchors[role]:
             if any(hypot(a - x, b - y) <= 2 for a, b in upper.anchors[role]):
                 anchors.append((x, y))
     flights = []
-    for point in _escalator_anchors(lower.anchors["escalator"], upper.anchors["escalator"], 2):
+    for point in escalators:
         candidate = _find_escalator(lower.cells & upper.cells, lower.reserved | upper.reserved,
                                     (_nonpublic(lower), _nonpublic(upper)), point)
         if candidate is None:
@@ -392,21 +394,34 @@ def _stairs(lower, upper):
     return sorted(flights, key=lambda flight: flight in lower.plan.escalator_steps)
 
 
-def _escalator_anchors(lower, upper, tolerance):
-    """Match consecutive stops; an underground map may label the opposite end."""
-    unused = set(upper)
-    for x, y in lower:
-        choices = [(hypot(a - x, b - y), a, b) for a, b in unused]
-        if choices:
-            distance, a, b = min(choices)
-            if distance <= tolerance:
-                unused.remove((a, b))
-                yield ((x + a) / 2, (y + b) / 2)
+def _escalator_matches(survey):
+    """Match consecutive stops across the whole plan, using each marker once.
+
+    Some plans mark the head and foot of the same escalator at different
+    coordinates. Match coincident points first across all floors, so a nearby
+    basement stop cannot also become a second flight to the upper storey.
+    """
+    dx, dy = survey.shift
+    points = {z: {(path[0][0] + dx, path[0][1] + dy)
+                  for role, _, path, _ in features if role == "escalator"}
+              for z, features in survey.floors.items()}
+    choices = sorted((hypot(a - x, b - y), z, (x, y), (a, b))
+                     for z, lower in points.items() for x, y in lower
+                     for a, b in points.get(z + 1, ()))
+    matches = defaultdict(list)
+    for distance, z, start, end in choices:
+        if distance > 18:
+            break
+        if start in points[z] and end in points[z + 1]:
+            points[z].remove(start)
+            points[z + 1].remove(end)
+            matches[z].append(((start[0] + end[0]) / 2, (start[1] + end[1]) / 2))
+    return matches
 
 
 def _nonpublic(floor):
     return {p for p, owner in floor.owners.items()
-            if floor.kinds[owner] not in ("hall", "concourse", "lobby")}
+            if floor.kinds[owner] not in ("hall", "concourse", "lobby", "terminal")}
 
 
 def _find_escalator(shared, reserved, nonpublic, anchor):
@@ -438,7 +453,7 @@ def _set_escalator(lower, upper, flight):
         plan.escalator_tiles[x, y] = f"fixtures_escalators_01_{number:03d}"
 
 
-def _escalator_railings(plan, flight):
+def _landing_railings(plan, flight, escalator=False):
     """Protect the cutout on the landing floor, including a separate basement."""
     x, y, d = flight
     dx, dy = (1, 0) if d == "W" else (0, 1)
@@ -450,9 +465,10 @@ def _escalator_railings(plan, flight):
         if _room_at(plan, *a) == _room_at(plan, *b) != 0:
             plan.railing.add(edge)
     # The vanilla upper glass panels supply these edges themselves.
-    for ex, ey, z, number in C.escalator_parts(flight):
-        if z and number not in (5, 13):
-            plan.railing.discard((ex, ey, "N" if dx else "W"))
+    if escalator:
+        for ex, ey, z, number in C.escalator_parts(flight):
+            if z and number not in (5, 13):
+                plan.railing.discard((ex, ey, "N" if dx else "W"))
 
 
 def _doors(floor, rng, ground, street, entrances):
@@ -463,7 +479,7 @@ def _doors(floor, rng, ground, street, entrances):
     plan = floor.plan
     steps = {p for flight in floor.flights for p in stair_tiles(flight)[2:-1]}
     plan.stair_steps = steps
-    public = {"hall", "concourse"}
+    public = {"hall", "concourse", "lobby", "terminal"}
     edges = _boundary_edges(plan)
     boundaries = {e for wall in edges.values() for e in wall}
     outside = {}
@@ -572,12 +588,12 @@ def _dress(floor, seed, ground, street=None, entrances=None):
     floor.amenities()
     floor.finish()
     _doors(floor, rng, ground, street, entrances)
-    from .indoor_design import storefronts, dress_concourse, furnish_named_shops
+    from .indoor_design import storefronts, dress_concourse, furnish_surveyed_shops
     storefronts(floor)
     _furnish(
         floor.plan, rng, street=street, is_ground=ground, additional_stairs=tuple(floor.flights)
     )
-    furnish_named_shops(floor, rng)
+    furnish_surveyed_shops(floor, rng)
     _arcades(floor)
     dress_concourse(floor, rng)
 
@@ -620,7 +636,7 @@ def _finish(building, floors, seed):
         plan = f.plan
         if z:
             for flight in floors[z - 1].plan.escalator_steps:
-                _escalator_railings(plan, flight)
+                _landing_railings(plan, flight, escalator=True)
         for flight in f.flights:
             _clear_for_stairs(plan, *flight)
         plan.furniture = [
@@ -659,7 +675,8 @@ def build_survey(survey, width, height, mask, seed, kind, street, entrances, pro
     if not floors or any(not f.cells for f in floors):
         return None
     spans = _lifts(floors)
-    flights = [_stairs(a, b) for a, b in zip(floors, floors[1:])]
+    escalators = _escalator_matches(survey)
+    flights = [_stairs(a, b, escalators[z]) for z, (a, b) in enumerate(zip(floors, floors[1:]))]
     if not all(flights):
         return None
     for z, f in enumerate(floors):
@@ -702,14 +719,22 @@ def surveyed_basement(parent, spec, survey, seed):
                   if s not in ground.escalator_steps and set(stair_tiles(s)) <= floor.cells]
     if not candidates:
         candidates = [s for s in parent.stairs_at(0) if set(stair_tiles(s)) <= floor.cells]
-    if not candidates:
-        return None
-    anchors = floor.anchors["stairs"]
+    anchors = floor.anchors["stairs"] + floor.anchors["fire-stairs"]
 
     def distance(s):
         return min((hypot(s[0] - x, s[1] - y) for x, y in anchors), default=0)
 
-    flight = min(candidates, key=distance)
+    flight = min(candidates, key=distance) if candidates else None
+    if flight is None or distance(flight) > 8:
+        independent = _basement_stair(parent, floor, anchors)
+        if independent is not None:
+            flight, patch = independent
+            floor.clear(patch)
+            _landing_railings(ground, flight)
+            ground.furniture = [piece for piece in ground.furniture
+                                if patch.isdisjoint(_cells_for(*piece))]
+    if flight is None:
+        return None
     floor.flights.append(flight)
     floor.clear(set(stair_tiles(flight)))
     for rect, door in ground.shafts:
@@ -732,26 +757,61 @@ def surveyed_basement(parent, spec, survey, seed):
     return Basement(building, 0, 0, 1, finished=True)
 
 
+def _ground_reservations(parent):
+    ground = parent.storeys[0]
+    reserved = ground.holes | ground.stair_steps | set(ground.escalator_tiles)
+    reserved.update(p for s in parent.stairs_at(0) for p in stair_tiles(s))
+    reserved.update(p for edge in (*ground.doors, *ground.windows, *ground.railing)
+                    for p in door_sides(edge))
+    reserved.update(p for sign in ground.indoor_signs for edge in sign.edges for p in door_sides(edge))
+    return reserved
+
+
+def _basement_stair(parent, floor, anchors):
+    """Find a dedicated basement flight with a real landing in the ground plan."""
+    ground = parent.storeys[0]
+    reserved = _ground_reservations(parent) | floor.reserved
+    best = None
+    for x, y in sorted(floor.cells):
+        index = _room_at(ground, x, y)
+        if not index or ground.rooms[index - 1].is_shaft:
+            continue
+        room = ground.rooms[index - 1]
+        if room.kind == "bathroom":
+            continue
+        for direction in ("N", "W"):
+            flight = (x, y, direction)
+            run = stair_tiles(flight)
+            for side in (-1, 1):
+                patch = set(run) | {(a + side, b) if direction == "N" else (a, b + side)
+                                    for a, b in run}
+                if not patch <= floor.cells or patch & reserved:
+                    continue
+                if any(_room_at(ground, *p) != index for p in patch):
+                    continue
+                distance = min((hypot(x + 1.5 * (direction == "W") - a,
+                                      y + 1.5 * (direction == "N") - b)
+                                for a, b in anchors), default=0)
+                cost = distance + .35 * sum(bool(floor.owners[p]) for p in patch)
+                if room.kind not in ("hall", "concourse", "lobby", "terminal"):
+                    cost += 4
+                if best is None or cost < best[0]:
+                    best = cost, flight, patch
+    return best[1:] if best else None
+
+
 def _basement_escalators(parent, floor, survey, ordinary_stair):
     """Find a safe second route through the already finished ground floor."""
     ground = parent.storeys[0]
-    dx, dy = survey.shift
-    upper = [(path[0][0] + dx, path[0][1] + dy)
-             for role, _, path, _ in survey.floors[0] if role == "escalator"]
-    # The survey can mark the foot and the head on opposite ends of the run.
-    anchors = list(_escalator_anchors(floor.anchors["escalator"], upper, 10))
+    anchors = _escalator_matches(survey)[-1]
     if not anchors:
         return []
     public = defaultdict(set)
     for y, row in enumerate(ground.grid):
         for x, index in enumerate(row):
-            if index and ground.rooms[index - 1].kind in ("hall", "concourse", "lobby"):
+            if index and ground.rooms[index - 1].kind in ("hall", "concourse", "lobby", "terminal"):
                 public[index].add((x, y))
-    reserved = floor.reserved | ground.holes | ground.stair_steps | set(ground.escalator_tiles)
-    reserved.update(p for s in (*parent.stairs_at(0), ordinary_stair) for p in stair_tiles(s))
-    reserved.update(p for edge in (*ground.doors, *ground.windows, *ground.railing)
-                    for p in door_sides(edge))
-    reserved.update(p for sign in ground.indoor_signs for edge in sign.edges for p in door_sides(edge))
+    reserved = floor.reserved | _ground_reservations(parent) | set(stair_tiles(ordinary_stair))
     flights = []
     nonpublic = _nonpublic(floor)
     for point in anchors:
@@ -770,7 +830,7 @@ def _basement_escalators(parent, floor, survey, ordinary_stair):
         floor.flights.append(flight)
         _set_escalator(floor.plan, ground, flight)
         ground.holes.update(stair_tiles(flight)[2:-1])
-        _escalator_railings(ground, flight)
+        _landing_railings(ground, flight, escalator=True)
         ground.furniture = [piece for piece in ground.furniture
                             if patch.isdisjoint(_cells_for(*piece))]
         flights.append(flight)

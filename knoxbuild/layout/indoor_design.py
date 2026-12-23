@@ -10,7 +10,7 @@ from .furnishing import _blocks, _cells_for, _door_tiles, _facing, _is_wall_piec
 from .malls import GLAZED_UNITS
 from .openings import _boundary_edges, _outside_runs, _room_at
 
-PUBLIC = {"concourse", "hall", "lobby"}
+PUBLIC = {"concourse", "hall", "lobby", "terminal"}
 RETAIL = GLAZED_UNITS | {"clothingstore", "restaurantdining", "bank"}
 
 
@@ -192,7 +192,7 @@ def dress_concourse(floor, rng):
         placed.append((x, y))
 
 
-def furnish_named_shops(floor, rng):
+def furnish_surveyed_shops(floor, rng):
     """Complete fixtures in irregular sales floors that defeated the rectangular planner."""
     from ..interiors import STORES
     plan = floor.plan
@@ -201,9 +201,9 @@ def furnish_named_shops(floor, rng):
     for x, y in floor.cells:
         by_room[plan.grid[y][x]].add((x, y))
     for index, room in enumerate(plan.rooms, 1):
-        if not room.tenant or room.kind not in STORES:
-            continue
         cells = by_room[index]
+        if room.kind not in STORES or (not room.tenant and len(cells) < 70):
+            continue
         fixtures = [f for f in plan.furniture if (f[1], f[2]) in cells]
         taken = {p for f in fixtures if _blocks(f[0]) for p in _cells_for(*f)}
         doors = {p for edge in plan.doors + list(plan.open_edge)
@@ -231,15 +231,26 @@ def furnish_named_shops(floor, rng):
                     taken.update(((x,y),(x+dx,y+dy)))
         if len(cells) < 70:
             continue
-        role = ("shop_shelf_white" if room.kind == "giftstore" else
+        large = len(cells) >= 200
+        role = (STORES[room.kind]["rows"] if large else
+                "shop_shelf_white" if room.kind == "giftstore" else
                 "shop_aisle" if room.kind == "grocery" else "shop_display")
+        if role == "bookcases":
+            role = "bookshelf"
         target = round(len(cells) * .23)
         variants = [d for d in ("N","W") if d in C.FURNITURE[role]]
-        # Leave one tile all around each new island. Start at the most remote
-        # empty sales-floor patch and keep every cross aisle open.
+        # Wide stores need coherent rows of their own retail fixtures. Leave
+        # circulation around each row, and keep mapped doors and stairs clear.
         reserved = set(taken) | no_go
         spots = sorted(cells)
-        rng.shuffle(spots)
+        if large and len(variants) == 2:
+            width = max(x for x, _ in cells) - min(x for x, _ in cells)
+            height = max(y for _, y in cells) - min(y for _, y in cells)
+            variants = ["N" if width >= height else "W"]
+            if variants == ["N"]:
+                spots.sort(key=lambda p: (p[1], p[0]))
+        elif not large:
+            rng.shuffle(spots)
         for x,y in spots:
             if len(taken) >= target:
                 break

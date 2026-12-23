@@ -164,7 +164,9 @@ def reserve(rows: list[dict], settings, region: str | None, areas, rng: random.R
 
     def first(i):
         r = rows[i]
-        return (0, -int(np.count_nonzero(r["mask"]))) if r["kind"] in ("military", "industrial") else (1, 0)
+        if r.get("surveyed_basement"):
+            return (0, -int(np.count_nonzero(r["mask"])))
+        return (1, -int(np.count_nonzero(r["mask"]))) if r["kind"] in ("military", "industrial") else (2, 0)
 
     for i in sorted(range(len(rows)), key=first):
         row = rows[i]
@@ -173,6 +175,17 @@ def reserve(rows: list[dict], settings, region: str | None, areas, rng: random.R
         m = np.asarray(row["mask"], dtype=bool)[:row["h"], :row["w"]]
         fitted[:m.shape[0], :m.shape[1]] = m
         row = {**row, "mask": fitted}
+        surveyed = row.get("surveyed_basement")
+        if surveyed is not None:
+            # A surveyed building carries explicit floor information. Reserve
+            # its mapped underground level even for kinds that normally have
+            # no cellar, and do not invent extra levels beneath another plan.
+            if surveyed:
+                inside = _inside(fitted)
+                if inside.any() and underground.fits(row["x0"], row["y0"], inside, 1):
+                    underground.take(row["x0"], row["y0"], inside, 1)
+                    out[i] = BasementSpec("large", kind, 1, 0, 0, inside)
+            continue
         footprint_m2 = float(np.count_nonzero(row["mask"])) * m2_per_tile
         site = None
         if areas is not None and kind in ("military", "industrial"):

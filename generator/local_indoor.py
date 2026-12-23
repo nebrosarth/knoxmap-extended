@@ -228,8 +228,12 @@ def _records(features, plan_id, *, areas):
             base = dict(level=str(level), source=SOURCE, plan=plan_id)
             if ft == "indoor-area-public":
                 kind = "corridor"
-            elif ft == "indoor-area-service":
+            elif ft in ("indoor-area-service", "indoor-area-restricted"):
                 kind = "service"
+            elif ft == "indoor-area-parking":
+                kind = "garage"
+            elif ft == "indoor-area-functional" and kind == "room":
+                kind = "corridor"
             if areas and geom["type"] in ("Polygon", "MultiPolygon"):
                 role = (
                     "outline"

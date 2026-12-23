@@ -40,10 +40,12 @@ The map footprint and storey limit still apply. The adapter fits one integer
 translation, clips geometry to the lot and rasterises rooms at tile centres.
 The upper floor keeps its largest connected component. Escalator anchors
 use walkable vanilla escalator tiles when there is room for their landings and
-glass sides. Lift doors are vanilla tiles. Riding them requires
-a compatible lift mod. Only a reserved basement lot with a usable stacked
-stair can receive the surveyed level -1. Oversized split buildings use the
-stock planner. Missing floor space or incompatible stair openings trigger a
+glass sides. Matching stops on adjacent floors can be offset where the survey
+marks opposite ends of a flight. Lift doors are vanilla tiles. Riding them requires
+a compatible lift mod. Surveyed level -1 reserves a basement and can use a
+separate stairwell when the above-ground stairs do not reach it. A survey
+without level -1 does not receive a procedural basement. Oversized split
+buildings use the stock planner. Missing floor space or incompatible stair openings trigger a
 warning and procedural fallback.
 
 Run `python -m unittest tests.test_local_indoor tests.test_indoor_signs` without

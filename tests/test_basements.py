@@ -159,6 +159,14 @@ class Reserving(unittest.TestCase):
         self.assertEqual(reserve(rows, Settings(basement_share=0.0), None, None,
                                  random.Random(1), (300, 300)), [None] * 20)
 
+    def test_surveyed_floor_counts_override_procedural_basements(self):
+        rows = [dict(row("terminal", 10, 10, 40, 30), surveyed_basement=True),
+                dict(row("mall", 60, 10, 60, 60), surveyed_basement=False)]
+        mapped, absent = reserve(rows, Settings(), None, None, random.Random(1), (300, 300))
+        self.assertIsNotNone(mapped)
+        self.assertEqual(mapped.levels, 1)
+        self.assertIsNone(absent)
+
     def test_east_asian_region_quarters_the_house_share(self):
         rows = [row("house", 4 * (i % 500), 4 * (i // 500), 3, 3) for i in range(4000)]
         got = reserve(rows, Settings(basement_share=0.4), "jp", None, random.Random(1),

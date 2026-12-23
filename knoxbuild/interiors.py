@@ -214,7 +214,7 @@ def _front_side(plan, idx: int, cells: set, street: str | None) -> str:
         # Real mall shops face the gallery. Use the actual shop opening even
         # where the external wall is longer than the shop frontage.
         public = {i for i, room in enumerate(plan.rooms, 1)
-                  if room.kind in ("hall", "concourse")}
+                  if room.kind in ("hall", "concourse", "lobby", "terminal")}
         facing = {s: 0 for s in STEP}
         openings = set(plan.doors) | set(plan.open_edge)
         for x, y in cells:

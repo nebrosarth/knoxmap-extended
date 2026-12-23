@@ -1194,11 +1194,13 @@ def _make_one(job: tuple, room_limit: int | None = None) -> tuple:
             if surveyed and -1 in mapped.floors:
                 from .layout.indoor import surveyed_basement
                 below = surveyed_basement(plan, basement, mapped, seed)
-            if below is None:
+            else:
                 below = basements.plan_basement(plan, basement, seed, settings)
         # After thinning and the basement, so the rooms checked are the rooms
         # that will be in the file.
         problems = _layout_problems(plan, kind, below)
+        if surveyed and basement is not None and below is None and problems is not None:
+            problems["surveyed basement has no reachable stair"] = 1
         if site is not None and plan.unplaced_businesses and problems is not None:
             problems["ground-floor venues without a suitable frontage"] = len(plan.unplaced_businesses)
         text = render_tbx(plan, label, style)
@@ -1938,6 +1940,7 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
           # Rooms the mapper drew inside it, if OSM has any for this building
           # (renderer._buildings_geojson attaches them to their building).
           mapped = feat.get("properties", {}).get("rooms") or []
+          surveyed_plan = plan_storey_floors(mapped) if not oversize else None
           btag = (tags.get("building") or "").strip().lower()
           cx = x0 + w / 2
           cy = y0 + h / 2
@@ -1962,7 +1965,7 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
           uses = uses_of(inside)
           special = _business_kind(special, uses)
           special = mall_by_name(special, tags, uses, real_m2)
-          grocery = bool(store_fronts and here.grocery_stores and not oversize
+          grocery = bool(store_fronts and here.grocery_stores and not oversize and not surveyed_plan
                          and grocery_stores.is_store(tags, inside, w, h, fp.tiles))
           if grocery:
               special = "shop"
@@ -2040,7 +2043,7 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
               commercial = True
           if hotel:
               special = "apartment"      # its flats are guest rooms
-          elif any(back == "theatre" for _front, back in uses):
+          elif any(back == "theatre" for _front, back in uses) and not (surveyed_plan and special == "mall"):
               # A theatre is its auditorium behind a foyer on the street, and a
               # few storeys of hall, not a tower.
               special = "civic"
@@ -2118,7 +2121,7 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
               ground_override = None
           ground_mode = ground_override or here.apartment_ground_floor
           ground_rooms = [room for room in mapped if ground_entrance(room)]
-          plan_floors = plan_storey_floors(mapped) if not oversize else None
+          plan_floors = surveyed_plan
           if plan_floors:
               indoor_by_floor, levels = plan_floors
               levels = min(levels, here.max_levels)
@@ -2308,13 +2311,16 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
     # the same ones (knoxbuild/basements.py). A building somebody made by
     # hand gets none: its ground floor is not ours to cut stairs into.
     from . import basements
+    from .layout.indoor import Survey
     from tools.compile_map import default_backend
     if default_backend() != "rust":
         print("basements            : none - only knoxlots compiles them, and it is not built")
     specs = [None] * len(jobs) if default_backend() != "rust" else basements.reserve(
         [{"kind": "preset" if job[19] else (d[8] or "house"),
           "x0": d[2], "y0": d[3], "w": d[4], "h": d[5],
-          "mask": d[6].mask, "roll_span": basement_roll_spans.get(i, 1)}
+          "mask": d[6].mask, "roll_span": basement_roll_spans.get(i, 1),
+          "surveyed_basement": (-1 in job[17].floors
+                                if isinstance(job[17], Survey) and not job[19] else None)}
          for i, (job, d) in enumerate(zip(jobs, decided))],
         settings, region, areas, random.Random(f"{settings.seed}:basements"),
         (proj.width, proj.height), metres_per_tile * metres_per_tile)
