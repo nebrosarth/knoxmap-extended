@@ -1,0 +1,285 @@
+package knoxmap.terrain;
+
+import java.io.*;
+import java.lang.reflect.*;
+import java.nio.file.*;
+import java.security.MessageDigest;
+import java.util.*;
+
+/** Supplies map-local elevation and ground classes to Viewpoint's relief fitter. */
+public final class Bridge {
+    public static final String FILE = "knoxmap-heights.bin";
+    private static final int GRID_STEP = 4;
+    private static final int MAX_NODES = 64_000_000;
+    private static final ThreadLocal<List<Terrain>> FITTING = new ThreadLocal<>();
+    private static final ThreadLocal<Boolean> READING_ROADS = new ThreadLocal<>();
+    private static Integer originalHillsMode;
+
+    private Bridge() {}
+
+    private record Terrain(Path file, int x, int y, int width, int height, int step,
+                           int nx, int ny, int gx, int gy, float[] heights, byte[] ground) {
+        static Terrain read(Path path) throws IOException {
+            try (DataInputStream in = new DataInputStream(new BufferedInputStream(Files.newInputStream(path)))) {
+                if (in.readInt() != 0x4b4d4831) throw new IOException("invalid KMH1 header");
+                int x = in.readInt(), y = in.readInt(), w = in.readInt(), h = in.readInt(), step = in.readInt();
+                int nx = in.readInt(), ny = in.readInt(), gx = in.readInt(), gy = in.readInt();
+                long nodes = (long)nx * ny, groundSize = (long)gx * gy;
+                if (x < 0 || y < 0 || w <= 0 || h <= 0 || step <= 0 || x % GRID_STEP != 0 || y % GRID_STEP != 0
+                        || (long)x + w >= 16384L * GRID_STEP || (long)y + h >= 16384L * GRID_STEP
+                        || nx != ((long)w + step - 1) / step + 1 || ny != ((long)h + step - 1) / step + 1
+                        || gx != ((long)w + GRID_STEP - 1) / GRID_STEP || gy != ((long)h + GRID_STEP - 1) / GRID_STEP
+                        || nodes > MAX_NODES || groundSize > MAX_NODES
+                        || Files.size(path) != 40L + nodes * 4 + groundSize) {
+                    throw new IOException("invalid elevation dimensions");
+                }
+                float[] heights = new float[(int)nodes];
+                for (int i = 0; i < heights.length; i++) {
+                    heights[i] = in.readFloat();
+                    if (!Float.isFinite(heights[i])) throw new IOException("non-finite height");
+                    // Viewpoint stores ground height as unsigned centimetres.
+                    heights[i] = Math.max(0, heights[i]);
+                }
+                byte[] ground = in.readNBytes((int)groundSize);
+                if (ground.length != groundSize || in.read() != -1) throw new IOException("truncated terrain");
+                for (byte kind : ground) if (kind < 0 || kind > 5) throw new IOException("invalid ground class");
+                return new Terrain(path, x, y, w, h, step, nx, ny, gx, gy, heights, ground);
+            }
+        }
+
+        float at(int worldX, int worldY) {
+            double px = (worldX - x) / (double)step, py = (worldY - y) / (double)step;
+            int ix = Math.min(nx - 2, (int)px), iy = Math.min(ny - 2, (int)py);
+            float fx = (float)(px - ix), fy = (float)(py - iy);
+            int i = iy * nx + ix;
+            return (heights[i] * (1-fx) + heights[i+1] * fx) * (1-fy)
+                 + (heights[i+nx] * (1-fx) + heights[i+nx+1] * fx) * fy;
+        }
+    }
+
+    public static boolean hasTerrain(String directory) {
+        return directory != null && Files.isRegularFile(Path.of(directory).resolve(FILE));
+    }
+
+    private static List<Path> files(List<?> headers) {
+        SortedSet<Path> paths = new TreeSet<>();
+        for (Object header : headers) {
+            if (header instanceof File file && file.getParentFile() != null) {
+                Path path = file.getParentFile().toPath().resolve(FILE).toAbsolutePath().normalize();
+                if (Files.isRegularFile(path)) paths.add(path);
+            }
+        }
+        return List.copyOf(paths);
+    }
+
+    /** Invalidate Viewpoint's own baked relief when our per-map input changes. */
+    public static long digest(long original, List<?> headers) {
+        try {
+            List<Path> paths = files(headers);
+            if (paths.isEmpty()) return original;
+            MessageDigest hash = MessageDigest.getInstance("SHA-256");
+            hash.update("KnoxMap terrain fitter v2".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            Set<Path> directories = new HashSet<>();
+            for (Path path : paths) {
+                directories.add(path.getParent());
+                hashFile(hash, path);
+                Path roads = path.resolveSibling("streets.xml");
+                if (Files.isRegularFile(roads)) hashFile(hash, roads);
+            }
+            // The original Viewpoint digest only considers headers within its
+            // shipped Kentucky grid. Include our active headers regardless of
+            // placement so rebuilding a building invalidates its old pad.
+            SortedSet<Path> customHeaders = new TreeSet<>();
+            for (Object item : headers) {
+                if (item instanceof File file) {
+                    Path path = file.toPath().toAbsolutePath().normalize();
+                    if (directories.contains(path.getParent())) customHeaders.add(path);
+                }
+            }
+            for (Path path : customHeaders) {
+                hash.update(path.getFileName().toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                hashFile(hash, path);
+            }
+            long value = java.nio.ByteBuffer.wrap(hash.digest()).getLong();
+            return original ^ value;
+        } catch (Exception ex) {
+            log("Cannot fingerprint map elevation: " + ex);
+            return original;
+        }
+    }
+
+    private static void hashFile(MessageDigest hash, Path path) throws IOException {
+        try (InputStream in = Files.newInputStream(path)) {
+            byte[] buffer = new byte[65536];
+            int n;
+            while ((n = in.read(buffer)) != -1) hash.update(buffer, 0, n);
+        }
+    }
+
+    private static int number(Object obj, String name) throws ReflectiveOperationException {
+        return ((Number)obj.getClass().getMethod(name).invoke(obj)).intValue();
+    }
+
+    private static Field field(Object obj, String name) throws ReflectiveOperationException {
+        Field f = obj.getClass().getDeclaredField(name);
+        f.setAccessible(true);
+        return f;
+    }
+
+    private static boolean vanilla(List<?> headers) {
+        for (Object item : headers) {
+            if (item instanceof File f && f.getParentFile() != null && f.getParentFile().getName().equals("Muldraugh, KY")) return true;
+        }
+        return false;
+    }
+
+    public static Object begin(Object grid, List<?> headers) {
+        FITTING.remove();
+        try {
+            List<Path> paths = files(headers);
+            if (paths.isEmpty()) return grid;
+            List<Terrain> terrains = new ArrayList<>();
+            for (Path path : paths) terrains.add(Terrain.read(path));
+
+            boolean preserve = vanilla(headers);
+            int oldWidth = number(grid, "width"), oldHeight = number(grid, "height");
+            int width = preserve ? oldWidth : 2, height = preserve ? oldHeight : 2;
+            for (Terrain t : terrains) {
+                width = Math.max(width, (int)(((long)t.x + t.width + GRID_STEP - 1) / GRID_STEP + 1));
+                height = Math.max(height, (int)(((long)t.y + t.height + GRID_STEP - 1) / GRID_STEP + 1));
+            }
+            long nodes = (long)width * height;
+            if (nodes > MAX_NODES || width > 16384 || height > 16384) {
+                throw new IOException("Viewpoint grid is too large; use a standalone map or an origin closer to the world edge");
+            }
+            // Fitting uses several full-grid float/boolean working arrays in
+            // addition to the resulting relief field. Leave room for them and
+            // the game rather than exhausting the Java heap on distant maps.
+            Runtime runtime = Runtime.getRuntime();
+            long available = runtime.maxMemory() - runtime.totalMemory() + runtime.freeMemory();
+            if (nodes > available / 64) {
+                throw new IOException("Not enough Java heap for Viewpoint terrain fitting at " + width + "x" + height
+                        + "; use standalone placement or increase the game's Java heap");
+            }
+            float[] values = new float[width * height];
+            if (preserve) {
+                float[] original = (float[])grid.getClass().getMethod("metres").invoke(grid);
+                for (int y = 0; y < oldHeight; y++) System.arraycopy(original, y * oldWidth, values, y * width, oldWidth);
+            }
+            for (Terrain t : terrains) {
+                int firstX = t.x / GRID_STEP, firstY = t.y / GRID_STEP;
+                int lastX = (t.x + t.width) / GRID_STEP, lastY = (t.y + t.height) / GRID_STEP;
+                for (int y = firstY; y <= lastY; y++) {
+                    for (int x = firstX; x <= lastX; x++) values[y * width + x] = t.at(x * GRID_STEP, y * GRID_STEP);
+                }
+                log("Loaded " + t.file + " (" + t.nx + "x" + t.ny + " DEM nodes)");
+            }
+            Object result = grid.getClass().getConstructor(int.class, int.class, float[].class).newInstance(width, height, values);
+            FITTING.set(terrains);
+            log("Viewpoint fitting grid " + width + "x" + height + ", " + terrains.size() + " KnoxMap map(s)");
+            return result;
+        } catch (Exception ex) {
+            FITTING.remove();
+            log("Cannot load real elevation: " + ex);
+            return grid;
+        }
+    }
+
+    public static void end() { FITTING.remove(); }
+
+    /** The native ground classifier normally reads a vanilla colour pyramid. */
+    public static void overlayGround(Object ground) {
+        List<Terrain> terrains = FITTING.get();
+        if (terrains == null || ground == null) return;
+        try {
+            int width = field(ground, "width").getInt(ground), height = field(ground, "height").getInt(ground);
+            byte[] kind = (byte[])field(ground, "kind").get(ground);
+            for (Terrain t : terrains) {
+                int x = t.x / GRID_STEP, y = t.y / GRID_STEP;
+                int count = Math.min(t.gx, width - x), rows = Math.min(t.gy, height - y);
+                if (count <= 0 || rows <= 0) continue;
+                for (int j = 0; j < rows; j++) System.arraycopy(t.ground, j * t.gx, kind, (y+j)*width+x, count);
+            }
+        } catch (Exception ex) {
+            log("Cannot supply ground classes: " + ex);
+        }
+    }
+
+    /** Read streets.xml from every active generated map for native road grading. */
+    public static Object mergeRoads(Object roads, File originalDirectory) {
+        List<Terrain> terrains = FITTING.get();
+        if (roads == null || terrains == null || READING_ROADS.get() != null) return roads;
+        READING_ROADS.set(Boolean.TRUE);
+        try {
+            Field streets = field(roads, "streets");
+            List<float[]> all = new ArrayList<>(Arrays.asList((float[][])streets.get(roads)));
+            Method read = roads.getClass().getDeclaredMethod("read", File.class);
+            read.setAccessible(true);
+            for (Terrain t : terrains) {
+                Path directory = t.file.getParent();
+                if (directory.equals(originalDirectory.toPath().toAbsolutePath().normalize())) continue;
+                Object other = read.invoke(null, directory.toFile());
+                if (other != null) all.addAll(Arrays.asList((float[][])streets.get(other)));
+            }
+            Constructor<?> constructor = roads.getClass().getDeclaredConstructor(float[][].class);
+            constructor.setAccessible(true);
+            return constructor.newInstance((Object)all.toArray(float[][]::new));
+        } catch (Exception ex) {
+            log("Cannot merge road data: " + ex);
+            return roads;
+        } finally {
+            READING_ROADS.remove();
+        }
+    }
+
+    /** Keep Rolling Hills in its Viewpoint terrain mode for surveyed worlds. */
+    public static synchronized void selectNativeHills() {
+        try {
+            Class<?> main = Class.forName("wt.rollinghills.Main");
+            Class<?> terrain = Class.forName("wt.rollinghills.ViewpointTerrain");
+            // Rolling Hills may have cached an unsuccessful capability probe
+            // before Viewpoint's JAR was loaded. Recheck once both are present.
+            Method supported = terrain.getMethod("supported");
+            if (!Boolean.TRUE.equals(supported.invoke(null))) {
+                Field cached = terrain.getDeclaredField("supported");
+                cached.setAccessible(true);
+                cached.set(null, null);
+            }
+            if (!Boolean.TRUE.equals(supported.invoke(null))) {
+                log("Rolling Hills native terrain mode unavailable; disable Rolling Hills to use surveyed relief");
+                return;
+            }
+            Field mode = main.getField("terrainSource");
+            if (originalHillsMode == null) originalHillsMode = mode.getInt(null);
+            if (mode.getInt(null) != 1) {
+                mode.setInt(null, 1);
+                terrain.getMethod("selection", int.class).invoke(null, 1);
+                log("Rolling Hills switched to Viewpoint terrain for this world");
+            }
+        } catch (ClassNotFoundException ignored) {
+            // Rolling Hills is optional. Viewpoint supplies the rendering.
+        } catch (Exception ex) {
+            log("Could not select Rolling Hills terrain mode: " + ex);
+        }
+    }
+
+    public static synchronized void restoreNativeHills() {
+        if (originalHillsMode == null) return;
+        try {
+            Class<?> main = Class.forName("wt.rollinghills.Main");
+            Class<?> terrain = Class.forName("wt.rollinghills.ViewpointTerrain");
+            main.getField("terrainSource").setInt(null, originalHillsMode);
+            terrain.getMethod("selection", int.class).invoke(null, originalHillsMode);
+        } catch (Exception ex) {
+            log("Could not restore Rolling Hills mode: " + ex);
+        } finally {
+            originalHillsMode = null;
+        }
+    }
+
+    public static void prepareMode(List<?> headers) {
+        if (files(headers).isEmpty()) restoreNativeHills(); else selectNativeHills();
+    }
+
+    public static void log(String message) { System.out.println("[KnoxMapTerrain] " + message); }
+}

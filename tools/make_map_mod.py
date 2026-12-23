@@ -994,6 +994,14 @@ def package(project_dir: str, name: str, mod_id: str,
         raise FileNotFoundError(
             f"No compiled cell data in {lots_dir}. Run WorldEd's Generate Lots "
             f"first.")
+    from pathlib import Path
+    from knoxdata import viewpoint_dem
+    terrain_enabled = viewpoint_dem.enabled(Path(project_dir))
+    terrain_payload = Path(project_dir) / viewpoint_dem.MAP_FILE
+    if terrain_enabled:
+        # Build/validate before replacing any installed map cells.
+        viewpoint_dem.package_payload(Path(project_dir), terrain_payload)
+        viewpoint_dem.install_companion(Path(mods_dir))
     fence_mods = _fence_mods(project_dir, cells)
 
     mod_root = os.path.join(mods_dir, mod_id)
@@ -1050,6 +1058,8 @@ def package(project_dir: str, name: str, mod_id: str,
         for f in os.listdir(buildings) if f.endswith(".tbx"))
     works_with = (["Elevators (working lifts)"] if has_lifts else []) + \
         ["Spawn Selector (choose where to start)"]
+    if terrain_enabled:
+        works_with.append("KnoxMap Viewpoint Terrain (real elevation)")
     desc = f"{desc} Optional: {', '.join(works_with)}."
 
     # lots=Muldraugh, KY tells the game which vanilla lot set to inherit room
@@ -1072,6 +1082,8 @@ def package(project_dir: str, name: str, mod_id: str,
     if not any(os.path.basename(e) == "objects.lua" for e in extras):
         zone_counts = write_objects(project_dir, map_dir)
     spawn_picture = write_spawn_pyramid(project_dir, map_dir)
+    if terrain_enabled:
+        shutil.copy2(terrain_payload, os.path.join(map_dir, viewpoint_dem.MAP_FILE))
 
     # Build 42 scans version folders, and each needs its own copy of mod.info —
     # a root-only one leaves the mod invisible in the in-game Mods menu. An
@@ -1133,10 +1145,21 @@ def package(project_dir: str, name: str, mod_id: str,
             f.write(info)
 
     write_attribution(project_dir, mod_root, name)
+    if terrain_enabled:
+        with open(os.path.join(mod_root, "ATTRIBUTION.txt"), "a", encoding="utf-8") as credit:
+            credit.write("\nTERRAIN ELEVATION\n" + viewpoint_dem.ATTRIBUTION + "\n")
     has_preview = write_preview(project_dir, mod_root)
     n_cells = sum(1 for c in cells if c.endswith(".lotheader"))
     big_map = n_cells >= BIG_MAP_CELLS
     write_how_to_play(mod_root, name, n_cells, big_map, needs_russia=uses_russia)
+    if terrain_enabled:
+        with open(os.path.join(mod_root, "HOW TO PLAY.txt"), "a", encoding="utf-8") as instructions:
+            instructions.write("\nReal elevation in Viewpoint\n"
+                               "---------------------------\n"
+                               "Enable KnoxMap Viewpoint Terrain alongside Project Viewpoint and ZombieBuddy.\n"
+                               "Approve the companion JAR when ZombieBuddy asks. If Rolling Hills is enabled,\n"
+                               "choose Viewpoint terrain in its terrain-source setting. Fully restart the game.\n"
+                               "The map remains playable with the usual flat terrain in isometric view.\n")
     regions = write_server_setup(mod_root, mod_id, name,
                                  folder_name(name, mod_id),
                                  needs_erika=uses_erika, standalone=is_standalone,

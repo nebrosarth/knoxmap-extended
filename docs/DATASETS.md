@@ -30,6 +30,9 @@ of — a network call. A fresh install therefore generates exactly today's map;
 run `refresh` once (from the app or a script) to turn the layers on for that
 area. This is what keeps the layers "offline-safe defaults".
 
+Viewpoint terrain is an explicit opt-in exception: it obtains its DEM while
+generating and can retry a missing download when packaging the map.
+
 ## Order of application
 
 `elevation_3dep → worldcover → natural_earth → hifld_hospitals → climate_normals`
@@ -98,6 +101,27 @@ hand-authored data every time.
   compiler that carries per-tile ground height.
 - **Setting:** `elevation=3dep|flat`, `max_relief` (0..12).
 - **Refresh cache:** delete `cache/datasets/3dep/`.
+
+### Viewpoint — Copernicus DEM GLO-30
+
+- **Setting:** `elevation=viewpoint` (Terrain relief in the generator).
+- **Source:** [Copernicus DEM GLO-30](https://registry.opendata.aws/copernicus-dem/),
+  cached in `cache/datasets/copernicus_dem/`. Selecting this mode fetches the
+  elevation tiles covering the actual rotated map during generation.
+- **Does:** stores an eight-tile elevation grid in the map project. Packaging
+  attaches the final world origin and four-tile road/water classes from the
+  ground bitmap. The shared `KnoxMapViewpointTerrain` mod passes that data to
+  Viewpoint's terrain fitter for its water levels, foundations and road grades.
+- **Playing:** enable the companion alongside ZombieBuddy and Project Viewpoint,
+  approve its Java JAR, and restart. Rolling Hills can be present in Viewpoint
+  terrain mode. Ordinary isometric game collision still uses PZ's tile levels.
+- **Limits:** Viewpoint 0.1.7.2 / Rolling Hills 0.2.38 were used for integration
+  testing. Standalone maps are recommended for large relief projects: Viewpoint
+  allocates a world-coordinate grid, so distant placements in a combined world
+  may exceed its terrain memory or texture limits. Very high elevations are
+  rebased and relief ranges above 600 m are compressed to fit its height format.
+- **Building the companion:** `python tools/build_viewpoint_terrain.py <ZombieBuddy.jar>`
+  with a JDK on PATH. The small generated JAR and source are shipped with KnoxMap.
 
 ### `natural_earth` — Natural Earth 1:110m context
 - **Source:** `martynafford/natural-earth-geojson`, 1:110m themes.

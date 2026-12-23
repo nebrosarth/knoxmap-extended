@@ -527,6 +527,15 @@ def _generate(data, fresh: bool = True):
             f"the memory of 1 m. Everything downloaded is kept, so a second run "
             f"starts from the OpenStreetMap data already on disk.", 507)
 
+    viewpoint_terrain = None
+    if settings.elevation == "viewpoint":
+        try:
+            from knoxdata.viewpoint_dem import prepare
+            viewpoint_terrain = prepare(map_dir)
+            log.info("generate %s: Viewpoint elevation %s", map_name, viewpoint_terrain)
+        except Exception as exc:  # noqa: BLE001 - keep the map for a retry at packaging
+            viewpoint_terrain = {"error": str(exc)}
+            log.warning("generate %s: Viewpoint elevation download failed: %s", map_name, exc)
     render_time = time.time() - t_render_start
     total_time = time.time() - t0
     _write_readme(map_dir, map_name, result)
@@ -587,6 +596,7 @@ def _generate(data, fresh: bool = True):
         # What the optional data layers did (knoxdata/): which applied, the
         # suggested preset from real land cover, and the region/climate read.
         "dataLayers": (layers.report.get("used", []) if layers else []),
+        "viewpointTerrain": viewpoint_terrain,
         "suggestedPreset": suggested_preset,
         "region": (layers.region if layers else ""),
         "climate": (layers.climate if layers else {}),

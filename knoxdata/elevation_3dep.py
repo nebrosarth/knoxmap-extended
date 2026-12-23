@@ -93,6 +93,9 @@ class Elevation3DEP(DatasetSource):
     setting = "elevation"
     off_values = ("flat", "off", "", None, False)
 
+    def enabled(self, settings) -> bool:
+        return getattr(settings, self.setting, None) == "3dep"
+
     def available(self, bbox) -> bool:
         return _rasterio() and in_coverage(bbox)
 

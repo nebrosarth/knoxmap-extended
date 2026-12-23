@@ -523,7 +523,7 @@ def api_settings():
             # Enrichment layers (knoxdata/).
             "landcover": [["worldcover", "ESA WorldCover"],
                           ["osm", "OpenStreetMap only"], ["off", "Off"]],
-            "elevation": [["3dep", "USGS 3DEP"], ["flat", "Flat"]],
+            "elevation": [["3dep", "USGS 3DEP"], ["viewpoint", "Viewpoint (Copernicus DEM)"], ["flat", "Flat"]],
             "hospitals": [["hifld", "HIFLD"],
                           ["osm", "OpenStreetMap only"], ["off", "Off"]],
             "winter_look": [["auto", "Auto"], ["on", "On"], ["off", "Off"]],

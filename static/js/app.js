@@ -2342,6 +2342,13 @@ async function runGenerate({ skipBigConfirm = false } = {}) {
     status.textContent = `Done in ${timing}. ${data.featureCount} features rendered.`;
     window.dispatchEvent(new CustomEvent('knoxmap:generated', { detail: { mapName: data.mapName } }));
     showGapFill(data, status);
+    if (data.viewpointTerrain?.error) {
+      status.appendChild(document.createTextNode(` Viewpoint elevation: ${data.viewpointTerrain.error}`));
+      fx.toast('bad', 'Viewpoint elevation download failed', data.viewpointTerrain.error, 8000);
+    } else if (data.viewpointTerrain?.span_m) {
+      const [low, high] = data.viewpointTerrain.span_m;
+      status.appendChild(document.createTextNode(` Viewpoint elevation ${Math.round(low)}–${Math.round(high)} m.`));
+    }
     fx.overlay.done(`${data.featureCount.toLocaleString()} features on the map`);
     fx.step('terrain', 'done');
     fx.toast('ok', 'Terrain generated',
