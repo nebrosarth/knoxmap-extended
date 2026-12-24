@@ -16,6 +16,25 @@ HOUSE = {"type": "Feature", "properties": {"kind": "house"},
 
 
 class PendingSketch(unittest.TestCase):
+    def test_world_choice_is_saved_before_manual_build_and_survives_regeneration(self):
+        from knoxbuild import placement
+
+        for mode in ("standalone", "kentucky"):
+            project = self.folder / mode
+            data = dict(self.initial, mapName=mode, worldMode=mode)
+            response = self.client.post('/api/generate', json=data)
+            self.assertEqual(response.status_code, 200, response.get_json())
+            self.assertEqual(placement.standalone(str(project)), mode == "standalone")
+            if mode == "standalone":
+                self.assertEqual(placement.saved(str(project)), (0, 0))
+                again = self.client.post('/api/generate', json=dict(self.initial, mapName=mode))
+                self.assertEqual(again.status_code, 200, again.get_json())
+                self.assertTrue(placement.standalone(str(project)))
+            else:
+                self.assertIsNone(placement.saved(str(project)))
+        response = self.client.post('/api/generate', json=dict(self.initial, worldMode='invalid'))
+        self.assertEqual(response.status_code, 400)
+
     def setUp(self):
         self.tmp = TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)

@@ -2297,6 +2297,8 @@ async function runGenerate({ skipBigConfirm = false } = {}) {
     east: bb.e,
     metersPerTile: readScale(),
     mapName: chosen,
+    // Existing projects keep their placement when terrain is regenerated.
+    worldMode: currentMap === chosen ? undefined : document.getElementById('generationWorld').value,
     settings: settingsForRequest(),
     shape: selectionShape(),
     // What was drawn by hand, and whether it is the whole map.
@@ -2393,29 +2395,26 @@ async function runAuto() {
       { okLabel: i18n.t('Start Auto mode') }))) return;
   }
   const status = document.getElementById('status');
-  const standalone = !!document.getElementById('autoStandalone')?.checked;
+  const standalone = document.getElementById('generationWorld').value === 'standalone';
   const mapName = await runGenerate({ skipBigConfirm: true });
   if (!mapName || currentMap !== mapName) return;
   const request = mapOpenRequest;
   const stillHere = () => currentMap === mapName && request === mapOpenRequest;
 
-  if (standalone) {
+  {
     status.className = '';
-    status.textContent = 'Auto mode: setting standalone placement…';
+    status.textContent = 'Checking game world…';
     try {
-      const res = await fetch(`/api/placement/${encodeURIComponent(mapName)}`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ standalone: true }),
-      });
+      const res = await fetch(`/api/placement/${encodeURIComponent(mapName)}`);
       const layout = await res.json();
       if (!stillHere()) return;
       if (!res.ok) throw apiError(layout, res);
-      if (!layout.standalone) throw new Error('Standalone placement was not confirmed.');
+      if (layout.standalone !== standalone) throw new Error('Game world selection was not confirmed.');
       await loadPlacement(mapName, layout);
     } catch (err) {
       if (!stillHere()) return;
       status.className = 'error';
-      status.textContent = 'Auto mode stopped at Standalone placement.';
+      status.textContent = 'Auto mode stopped while checking the game world.';
       fx.problem(status.textContent, err.message, err.errorId);
       return;
     }

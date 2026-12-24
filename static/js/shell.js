@@ -1026,9 +1026,9 @@
     else if (n && n.done) { msg = noteOf('installNote') || 'Installed.'; cls = 'ok'; }
     if (STEPS.some(s => stepState(s) === 'error')) cls = 'bad';
     const canAuto = !n?.stop && !n?.done && !!currentRect && !currentMap && !off('autoBtn');
-    const autoChecked = !!$('autoStandalone')?.checked;
+    const world = $('generationWorld');
     const autoCtrl = canAuto
-      ? `<span class="ws-flow-sep" aria-hidden="true">|</span><label class="ws-auto-standalone" title="Play without Knox County (cell 0,0)"><span class="ws-clip">Standalone</span><input type="checkbox" data-flow-standalone${autoChecked ? ' checked' : ''}></label>`
+      ? `<span class="ws-flow-sep" aria-hidden="true">|</span><label class="ws-auto-standalone"><span class="ws-clip">${esc(i18n.t('Game world'))}</span><select data-flow-world>${Array.from(world.options, option => `<option value="${option.value}"${option.selected ? ' selected' : ''}>${esc(i18n.t(option.textContent))}</option>`).join('')}</select></label>`
         + '<button type="button" class="btn go" data-flow-auto title="Run Generate, Build, Compile, and Install automatically">Auto ▶</button>'
       : '';
     const btn = !n ? '' : n.stop
@@ -1039,8 +1039,8 @@
     if (ws.pop && !popBox.isConnected) flow.appendChild(popBox);
   }
   flow.addEventListener('change', e => {
-    const cb = e.target.closest('[data-flow-standalone]');
-    if (cb && $('autoStandalone')) $('autoStandalone').checked = cb.checked;
+    const cb = e.target.closest('[data-flow-world]');
+    if (cb) $('generationWorld').value = cb.value;
   });
   flow.addEventListener('click', e => {
     if (e.target.closest('[data-flow-auto]')) { click('autoBtn'); return; }

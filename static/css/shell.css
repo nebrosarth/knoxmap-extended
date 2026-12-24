@@ -180,7 +180,7 @@ body.ws-loading > * { visibility: hidden; }
 .ws-flow-sep { flex: none; color: var(--faint); padding: 0 4px; }
 /* The Standalone label and Auto button keep their width; the status message shrinks instead. */
 .ws-flow .ws-auto-standalone, .ws-flow [data-flow-auto] { flex: none; }
-.ws-auto-standalone input { flex: none; width: auto; }
+.ws-auto-standalone select { flex: none; width: auto; padding: 3px 6px; margin: 0; font: inherit; }
 @container (min-width: 520px) {
   .ws-flow .go[data-flow-go] { flex-shrink: 0; }
 }

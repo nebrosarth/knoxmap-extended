@@ -178,6 +178,9 @@ def _generate(data, fresh: bool = True):
                      f"{USUAL_METERS_PER_TILE[0]:g}-{USUAL_METERS_PER_TILE[1]:g} "
                      f"the window offers")
 
+    world_mode = data.get("worldMode")
+    if world_mode not in (None, "standalone", "kentucky"):
+        return jsonify({"error": "Unknown game world."}), 400
     raw_name = data.get("mapName")
     if not isinstance(raw_name, str) or not raw_name.strip():
         raw_name = f"knoxmap_{int(time.time())}"
@@ -218,6 +221,7 @@ def _generate(data, fresh: bool = True):
     # A folder this request makes is taken away again if the download fails: it
     # holds nothing but the settings, and every failed attempt left one behind.
     made_here = not map_dir.exists()
+    new_project = not (map_dir / f"{map_name}_info.json").is_file()
     map_dir.mkdir(parents=True, exist_ok=True)
     busy = _hold(map_dir, "generated", fresh=fresh)
     if busy is not None:
@@ -527,6 +531,14 @@ def _generate(data, fresh: bool = True):
             f"the memory of 1 m. Everything downloaded is kept, so a second run "
             f"starts from the OpenStreetMap data already on disk.", 507)
 
+    # Record placement before the first build in both manual and Auto mode.
+    # Older clients and regeneration requests omit the choice.
+    if new_project and world_mode == "standalone":
+        from knoxbuild import placement
+        try:
+            placement.save(str(map_dir), (0, 0), standalone_flag=True)
+        except OSError as exc:
+            return failed(f"Could not save game world: {exc}", 500, exc)
     viewpoint_terrain = None
     if settings.elevation == "viewpoint":
         try:

@@ -122,7 +122,7 @@ test('opening a draft discards a pending map response', async () => {
 function autoWorkspace(standalone = true) {
   const { ctx, field, run } = workspace();
   run("currentRect = {}; currentMap = 'A'");
-  field('autoStandalone').checked = standalone;
+  field('generationWorld').value = standalone ? 'standalone' : 'kentucky';
   ctx.rectBounds = () => ({});
   ctx.boxSize = () => ({ area: 1, tilesX: 300, tilesY: 300 });
   ctx.runGenerate = async () => 'A';
@@ -154,7 +154,7 @@ test('a late Standalone reply cannot continue Auto on the newly selected map', a
   let finish;
   ctx.fetch = (url, options) => {
     assert.equal(url, '/api/placement/A');
-    assert.deepEqual(JSON.parse(options.body), { standalone: true });
+    assert.equal(options, undefined);
     return new Promise(resolve => { finish = resolve; });
   };
   const auto = ctx.runAuto();
@@ -171,6 +171,7 @@ test('a late Standalone reply cannot continue Auto on the newly selected map', a
 test('leaving a map during a later Auto step cancels the rest of that run', async () => {
   for (const step of ['runBuildings', 'startCompile', 'runInstall']) {
     const { ctx, steps, messages, run, field } = autoWorkspace(false);
+    ctx.fetch = async () => ({ ok: true, json: async () => ({ standalone: false }) });
     ctx[step] = async () => {
       steps.push([step, 'A']);
       // Even returning to A opens a new editing session.
@@ -189,12 +190,11 @@ test('Auto runs all steps for the generated map, with or without Standalone', as
   for (const standalone of [true, false]) {
     const { ctx, steps, field } = autoWorkspace(standalone);
     ctx.fetch = () => {
-      assert.equal(standalone, true);
-      return { ok: true, json: async () => ({ standalone: true }) };
+      return { ok: true, json: async () => ({ standalone }) };
     };
     await ctx.runAuto();
     const expected = [['runBuildings', 'A'], ['startCompile', 'A'], ['runInstall', 'A']];
-    if (standalone) expected.unshift(['placement', 'A', true]);
+    expected.unshift(['placement', 'A', standalone]);
     assert.deepEqual(steps, expected);
     assert.equal(field('status').className, 'success');
   }

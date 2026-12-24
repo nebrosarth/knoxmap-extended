@@ -439,8 +439,11 @@
                 title="Run Generate, Build, Compile, and Install automatically">Auto</button>
       </div>
       <label class="auto-standalone">
-        <input type="checkbox" id="autoStandalone">
-        Standalone: play it without Knox County
+        <span>Game world</span>
+        <select id="generationWorld">
+          <option value="standalone" selected>Separate world</option>
+          <option value="kentucky">Alongside Kentucky</option>
+        </select>
       </label>
       <div id="status"></div>
     </section>
