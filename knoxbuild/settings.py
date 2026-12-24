@@ -226,9 +226,9 @@ class Settings:
     # --- optional enrichment layers (knoxdata/) ---------------------------
     # ESA WorldCover land cover where OSM leaves ground untagged. OSM and
     # hand-drawn ground always win; this only fills what nobody claimed.
-    landcover: str = "worldcover"      # worldcover | osm | off
+    landcover: str = "auto"            # auto | worldcover | osm | off
     # USGS 3DEP relief. Flat outside its coverage whatever this says.
-    elevation: str = "3dep"            # 3dep | viewpoint | flat
+    elevation: str = "auto"            # auto | 3dep | viewpoint | flat
     # How many z-levels of relief to allow; 0 is flat.
     max_relief: int = 4
     # Natural Earth country, coastline fallback and place labels.
@@ -404,8 +404,8 @@ GUN_COUNTER_OPTIONS = ("off", "ammunition", "long_guns", "everything")
 ARCH_STYLE_OPTIONS = ("auto", "cn", "off")
 PROJECT_RUSSIA_TILES_OPTIONS = ("auto", "on", "off")
 HEIGHT_MIX_OPTIONS = ("auto", "low", "middle", "tall", "even")
-LANDCOVER_OPTIONS = ("worldcover", "osm", "off")
-ELEVATION_OPTIONS = ("3dep", "viewpoint", "flat")
+LANDCOVER_OPTIONS = ("auto", "worldcover", "osm", "off")
+ELEVATION_OPTIONS = ("auto", "3dep", "viewpoint", "flat")
 HOSPITALS_OPTIONS = ("hifld", "osm", "off")
 WINTER_LOOK_OPTIONS = ("auto", "on", "off")
 

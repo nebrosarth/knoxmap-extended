@@ -396,6 +396,8 @@ def _generate(data, fresh: bool = True):
 
     layers = None
     landcover_for = None
+    viewpoint_terrain = None
+    cover_source = "off" if settings.landcover == "off" else "OpenStreetMap"
     suggested_preset = None
     try:
         import knoxdata
@@ -418,8 +420,8 @@ def _generate(data, fresh: bool = True):
         # map: fetch every WorldCover tile under it, not only the bbox's.
         try:
             from generator.rendering.projection import Projector
-            extent = Projector.build(south, west, north, east, meters_per_tile,
-                                     rotation).latlon_bbox()
+            projection = Projector.build(south, west, north, east, meters_per_tile, rotation)
+            extent = projection.latlon_bbox()
         except Exception:                # noqa: BLE001
             extent = (south, west, north, east)
         _fetch_landcover(knoxdata, settings, extent, map_name)
@@ -430,8 +432,27 @@ def _generate(data, fresh: bool = True):
         if report.get("used"):
             log.info("generate %s: data layers used %s", map_name,
                      ", ".join(report["used"]))
-        landcover_for = knoxdata.landcover_for(settings, (south, west, north, east))
         fractions = (report.get("worldcover") or {}).get("fractions") or {}
+        if settings.landcover != "auto" or fractions:
+            landcover_for = knoxdata.landcover_for(settings, extent)
+        if landcover_for is not None:
+            cover_source = "ESA WorldCover + OpenStreetMap"
+        if settings.elevation == "auto":
+            try:
+                import numpy as np
+                from knoxdata import viewpoint_dem as dem
+                _set_progress(map_name, stage="osm", note="Loading terrain elevation…")
+                viewpoint_terrain = dem.prepare(map_dir, projection=projection)
+                if dem.viewpoint_jar() is None:
+                    with np.load(map_dir / dem.PROJECT_FILE) as grid:
+                        layers.elevation = grid["elevation"]
+                    viewpoint_terrain["render"] = "ground"
+                else:
+                    viewpoint_terrain["render"] = "viewpoint"
+                log.info("generate %s: automatic elevation %s", map_name, viewpoint_terrain)
+            except Exception as exc:  # noqa: BLE001 - optional, keep the map for a retry
+                viewpoint_terrain = {"source": "Flat", "error": str(exc)}
+                log.warning("generate %s: automatic relief unavailable: %s", map_name, exc)
         if fractions:
             suggested_preset = suggest_preset(fractions)
         layer_cache.write_json(map_dir / f"{map_name}_knoxdata.json", {
@@ -439,6 +460,8 @@ def _generate(data, fresh: bool = True):
             "region": layers.region,
             "climate": layers.climate,
             "landcover": fractions,
+            "landcoverSource": cover_source,
+            "elevationSource": (viewpoint_terrain or {}).get("source"),
             "suggestedPreset": suggested_preset,
             "knobs": layer_knobs,
         })
@@ -539,7 +562,6 @@ def _generate(data, fresh: bool = True):
             placement.save(str(map_dir), (0, 0), standalone_flag=True)
         except OSError as exc:
             return failed(f"Could not save game world: {exc}", 500, exc)
-    viewpoint_terrain = None
     if settings.elevation == "viewpoint":
         try:
             from knoxdata.viewpoint_dem import prepare
@@ -609,6 +631,7 @@ def _generate(data, fresh: bool = True):
         # suggested preset from real land cover, and the region/climate read.
         "dataLayers": (layers.report.get("used", []) if layers else []),
         "viewpointTerrain": viewpoint_terrain,
+        "landcoverSource": cover_source,
         "suggestedPreset": suggested_preset,
         "region": (layers.region if layers else ""),
         "climate": (layers.climate if layers else {}),

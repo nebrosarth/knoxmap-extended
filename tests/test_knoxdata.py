@@ -209,7 +209,8 @@ class SettingsKnobs(unittest.TestCase):
     def test_bad_values_keep_defaults(self):
         s = Settings.from_dict({"landcover": "moon", "region_override": "!!",
                                 "winter_look": "maybe"})
-        self.assertEqual(s.landcover, "worldcover")
+        self.assertEqual(s.landcover, "auto")
+        self.assertEqual(s.elevation, "auto")
         self.assertEqual(s.region_override, "auto")
         self.assertEqual(s.winter_look, "auto")
 

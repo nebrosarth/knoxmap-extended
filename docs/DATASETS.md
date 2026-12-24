@@ -42,6 +42,16 @@ hand-authored data every time.
 
 ## The layers
 
+New projects default to `landcover=auto` and `elevation=auto`. OpenStreetMap
+features take priority. ESA WorldCover fills the gaps when its tiles are
+available for the rotated map, otherwise OpenStreetMap supplies the ground.
+Auto relief reuses a complete local DEM, then tries USGS 3DEP in its coverage
+area and Copernicus GLO-30 worldwide. Missing elevation nodes reject the
+source. If all providers fail, generation reports the failure and continues flat.
+The installed Viewpoint companion provides 3D terrain. Without Viewpoint,
+the generator uses the sampled heights for ground colouring. Explicit source
+choices in saved projects are preserved.
+
 ### `worldcover` — ESA WorldCover 10 m land cover
 - **Source:** ESA WorldCover 2020 v100 / 2021 v200, Cloud-Optimized GeoTIFFs on
   the `esa-worldcover` AWS Open Data bucket. 3°×3° tiles.

@@ -35,9 +35,12 @@ def project_geometry(project: Path):
                            info["meters_per_tile"], info.get("rotation", 0))
     if (proj.width, proj.height) != (info["width_tiles"], info["height_tiles"]):
         raise ValueError("The saved map dimensions do not match its projection.")
-    signature = json.dumps([bbox, info["meters_per_tile"], info.get("rotation", 0),
-                            proj.width, proj.height, STEP], sort_keys=True)
-    return proj, signature
+    return proj, geometry_key(proj)
+
+
+def geometry_key(proj):
+    return json.dumps([float(v) for v in (proj.south, proj.west, proj.north, proj.east,
+                                         proj.meters_per_tile, proj.rotation, proj.width, proj.height, STEP)])
 
 
 def tile_name(lat: int, lon: int) -> str:
@@ -45,22 +48,33 @@ def tile_name(lat: int, lon: int) -> str:
             f"{'E' if lon >= 0 else 'W'}{abs(lon):03d}_00_DEM")
 
 
-def fetch_tiles(proj, root: Path):
+def coverage(proj):
     # Include the last sampled node, which can run up to seven tiles beyond
     # a project's rounded edge, and one source pixel for interpolation.
     reach = STEP + 40 / proj.meters_per_tile
     corners = [proj.to_latlon(x, y) for x in (-reach, proj.width + reach)
                for y in (-reach, proj.height + reach)]
     lats, lons = zip(*corners)
-    for lat in range(math.floor(min(lats)), math.floor(max(lats)) + 1):
-        for lon in range(math.floor(min(lons)), math.floor(max(lons)) + 1):
+    return min(lats), min(lons), max(lats), max(lons)
+
+
+def copernicus_paths(proj, root: Path):
+    s, w, n, e = coverage(proj)
+    for lat in range(math.floor(s), math.floor(n) + 1):
+        for lon in range(math.floor(w), math.floor(e) + 1):
             name = tile_name(lat, lon)
-            path = root / (name + ".tif")
-            if not path.is_file():
-                cache.download(f"{BASE}/{name}/{name}.tif", path)
+            yield root / (name + ".tif")
 
 
-def sample(proj, dem_dir: Path, step: int = STEP):
+def fetch_tiles(proj, root: Path):
+    paths = list(copernicus_paths(proj, root))
+    for path in paths:
+        if not path.is_file():
+            cache.download(f"{BASE}/{path.stem}/{path.name}", path)
+    return paths
+
+
+def sample(proj, dem_dir: Path, step: int = STEP, *, paths=None):
     import rasterio
     from affine import Affine
     from rasterio.warp import reproject, Resampling, transform_bounds
@@ -86,7 +100,7 @@ def sample(proj, dem_dir: Path, step: int = STEP):
     crs = proj._transformer.target_crs
     values = np.full((height, width), np.nan, dtype=np.float32)
     used = []
-    for path in sorted(dem_dir.glob("*.tif")):
+    for path in sorted(dem_dir.glob("*.tif") if paths is None else paths):
         with rasterio.open(path) as src:
             left, bottom, right, top = transform_bounds(src.crs, crs, *src.bounds)
             if right < bounds[0] or left > bounds[2] or top < bounds[1] or bottom > bounds[3]:
@@ -105,15 +119,74 @@ def sample(proj, dem_dir: Path, step: int = STEP):
     return values, used
 
 
-def enabled(project: Path) -> bool:
+def mode(project: Path):
     try:
-        return json.loads((project / "settings.json").read_text(encoding="utf-8")).get("elevation") == "viewpoint"
+        return json.loads((project / "settings.json").read_text(encoding="utf-8")).get("elevation")
     except (OSError, ValueError, AttributeError):
+        return None
+
+
+def enabled(project: Path) -> bool:
+    choice = mode(project)
+    if choice != "auto":
+        return choice == "viewpoint"
+    if not (project / PROJECT_FILE).is_file() or viewpoint_jar() is None:
+        return False
+    try:
+        _, signature = project_geometry(project)
+        with np.load(project / PROJECT_FILE) as saved:
+            return str(saved["signature"]) == signature
+    except (OSError, ValueError, KeyError):
         return False
 
 
-def prepare(project: Path, dem_dir: Path | None = None):
-    proj, signature = project_geometry(project)
+def automatic_dem(proj):
+    """Prefer 3DEP where published. Only accept a fully sampled grid."""
+    from .elevation_3dep import Elevation3DEP
+
+    bbox = coverage(proj)
+    usgs = Elevation3DEP()
+    errors = []
+    root = cache.dataset_dir("copernicus_dem")
+    local = list(copernicus_paths(proj, root))
+    # A complete local grid avoids fetching a much larger 3DEP tile.
+    cached = bool(local) and all(path.is_file() for path in local)
+    if cached:
+        try:
+            return sample(proj, root, paths=local)
+        except Exception as exc:
+            errors.append(f"Copernicus DEM: {exc}")
+    if usgs.available(bbox):
+        try:
+            paths = usgs._fetch_all(bbox)
+            return sample(proj, cache.DATASET_DIR / "3dep", paths=paths)
+        except Exception as exc:
+            errors.append(f"USGS 3DEP: {exc}")
+    if not cached:
+        try:
+            return sample(proj, root, paths=fetch_tiles(proj, root))
+        except Exception as exc:
+            errors.append(f"Copernicus DEM: {exc}")
+    raise ValueError("; ".join(errors))
+
+
+def source_label(used):
+    return "USGS 3DEP" if len(used) and str(used[0]).startswith("USGS_") else "Copernicus DEM GLO-30"
+
+
+def attribution(project: Path):
+    with np.load(project / PROJECT_FILE) as saved:
+        if source_label(saved["sources"]) == "USGS 3DEP":
+            from .elevation_3dep import Elevation3DEP
+            return Elevation3DEP.attribution
+    return ATTRIBUTION
+
+
+def prepare(project: Path, dem_dir: Path | None = None, *, projection=None):
+    if projection is None:
+        proj, signature = project_geometry(project)
+    else:
+        proj, signature = projection, geometry_key(projection)
     dest = project / PROJECT_FILE
     if dest.is_file():
         try:
@@ -121,18 +194,25 @@ def prepare(project: Path, dem_dir: Path | None = None):
                 if str(saved["signature"]) == signature:
                     values = saved["elevation"]
                     if values.shape == (math.ceil(proj.height / STEP) + 1, math.ceil(proj.width / STEP) + 1) and np.isfinite(values).all():
-                        return {"nodes": list(values.shape[::-1]), "span_m": [float(values.min()), float(values.max())]}
+                        source = source_label(saved["sources"])
+                        if mode(project) != "viewpoint" or source != "USGS 3DEP":
+                            return {"source": source, "nodes": list(values.shape[::-1]),
+                                    "span_m": [float(values.min()), float(values.max())]}
         except (OSError, KeyError, ValueError):
             pass
-    root = dem_dir or cache.dataset_dir("copernicus_dem")
-    if dem_dir is None:
-        fetch_tiles(proj, root)
-    values, used = sample(proj, root)
+    if dem_dir is not None:
+        values, used = sample(proj, dem_dir)
+    elif mode(project) == "auto":
+        values, used = automatic_dem(proj)
+    else:
+        root = cache.dataset_dir("copernicus_dem")
+        values, used = sample(proj, root, paths=fetch_tiles(proj, root))
     temp = dest.with_suffix(".part")
     with temp.open("wb") as handle:
         np.savez_compressed(handle, elevation=values, signature=signature, sources=np.array(used))
     os.replace(temp, dest)
-    return {"nodes": list(values.shape[::-1]), "span_m": [float(values.min()), float(values.max())]}
+    return {"source": source_label(used), "nodes": list(values.shape[::-1]),
+            "span_m": [float(values.min()), float(values.max())]}
 
 
 def ground_mask(project: Path, width: int, height: int):
@@ -197,6 +277,15 @@ def package_payload(project: Path, destination: Path):
     return stats
 
 
+def viewpoint_jar():
+    import knoxpaths
+    roots = [knoxpaths.zomboid_user_dir() / "mods" / "Viewpoint"]
+    roots.extend(lib / "steamapps/workshop/content/108600/3809306528/mods/Viewpoint"
+                 for lib in knoxpaths._steam_libraries())
+    return next((root / "42/media/java/client/Viewpoint.jar" for root in roots
+                 if (root / "42/media/java/client/Viewpoint.jar").is_file()), None)
+
+
 def bake_map(map_dir: Path):
     """Run the installed Viewpoint fitter in an isolated JVM before the game starts."""
     import subprocess
@@ -207,11 +296,7 @@ def bake_map(map_dir: Path):
     if not game:
         raise FileNotFoundError("Viewpoint relief needs the Project Zomboid installation path.")
     game = Path(game)
-    roots = [knoxpaths.zomboid_user_dir() / "mods" / "Viewpoint"]
-    roots.extend(lib / "steamapps/workshop/content/108600/3809306528/mods/Viewpoint"
-                 for lib in knoxpaths._steam_libraries())
-    vp = next((root / "42/media/java/client/Viewpoint.jar" for root in roots
-               if (root / "42/media/java/client/Viewpoint.jar").is_file()), None)
+    vp = viewpoint_jar()
     if vp is None:
         raise FileNotFoundError("Install Project Viewpoint to precompute the map's real terrain.")
     jar = Path(__file__).resolve().parents[1] / "knoxbuild/data/KnoxMapViewpointTerrain.jar"

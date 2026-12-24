@@ -35,7 +35,8 @@ def in_coverage(bbox) -> bool:
     s, w, n, e = bbox
     conus = (w <= -66 and e >= -125 and s <= 50 and n >= 24)
     alaska = (w <= -129 and e >= -170 and s <= 72 and n >= 51)
-    islands = (w <= -64 and e >= -161 and s <= 23 and n >= 17)
+    islands = ((w <= -154 and e >= -161 and s <= 23 and n >= 18)
+               or (w <= -64 and e >= -68 and s <= 19 and n >= 17))
     return conus or alaska or islands
 
 
@@ -55,6 +56,7 @@ def tile_name(lat: float, lon: float) -> str:
 
 def _tiles(bbox) -> list[tuple[float, float]]:
     """A (lat, lon) inside each 1-degree tile the box touches, centre first."""
+    import math
     s, w, n, e = bbox
     out, seen = [], set()
     for lat, lon in [((s + n) / 2.0, (w + e) / 2.0), (s, w), (s, e), (n, w), (n, e)]:
@@ -62,6 +64,11 @@ def _tiles(bbox) -> list[tuple[float, float]]:
         if cell not in seen:
             seen.add(cell)
             out.append((lat, lon))
+    for row in range(math.floor(s), math.ceil(n)):
+        for col in range(math.floor(w), math.ceil(e)):
+            point = (row + .5, col + .5)
+            if _cell(*point) not in seen:
+                out.append(point)
     return out
 
 

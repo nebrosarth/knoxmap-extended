@@ -521,9 +521,9 @@ def api_settings():
                             ["long_guns", "Rifles and shotguns (glass), ammunition (cabinets)"],
                             ["everything", "Everything, with handguns"]],
             # Enrichment layers (knoxdata/).
-            "landcover": [["worldcover", "ESA WorldCover"],
+            "landcover": [["auto", "Auto"], ["worldcover", "ESA WorldCover"],
                           ["osm", "OpenStreetMap only"], ["off", "Off"]],
-            "elevation": [["3dep", "USGS 3DEP"], ["viewpoint", "Viewpoint (Copernicus DEM)"], ["flat", "Flat"]],
+            "elevation": [["auto", "Auto"], ["3dep", "USGS 3DEP"], ["viewpoint", "Viewpoint (Copernicus DEM)"], ["flat", "Flat"]],
             "hospitals": [["hifld", "HIFLD"],
                           ["osm", "OpenStreetMap only"], ["off", "Off"]],
             "winter_look": [["auto", "Auto"], ["on", "On"], ["off", "Off"]],

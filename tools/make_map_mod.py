@@ -1161,7 +1161,7 @@ def package(project_dir: str, name: str, mod_id: str,
     write_attribution(project_dir, mod_root, name)
     if terrain_enabled:
         with open(os.path.join(mod_root, "ATTRIBUTION.txt"), "a", encoding="utf-8") as credit:
-            credit.write("\nTERRAIN ELEVATION\n" + viewpoint_dem.ATTRIBUTION + "\n")
+            credit.write("\nTERRAIN ELEVATION\n" + viewpoint_dem.attribution(Path(project_dir)) + "\n")
     has_preview = write_preview(project_dir, mod_root)
     n_cells = sum(1 for c in cells if c.endswith(".lotheader"))
     big_map = n_cells >= BIG_MAP_CELLS

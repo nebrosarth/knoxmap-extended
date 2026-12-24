@@ -23,6 +23,22 @@ from knoxdata import viewpoint_dem as dem
 
 @unittest.skipUnless(rasterio, "rasterio is not installed")
 class ViewpointTerrain(unittest.TestCase):
+    def test_auto_selects_regional_data_and_retries_incomplete_us_coverage(self):
+        us = Projector.build(37.95, -85.98, 37.954, -85.976, 1, 25)
+        ru = Projector.build(61.002, 69.017, 61.004, 69.020, 1, 25)
+        with tempfile.TemporaryDirectory() as folder, \
+                patch.object(dem.cache, "dataset_dir", return_value=Path(folder)), \
+                patch("knoxdata.elevation_3dep.Elevation3DEP._fetch_all", return_value=["us"]) as usgs, \
+                patch.object(dem, "fetch_tiles", return_value=["global"]) as global_dem, \
+                patch.object(dem, "sample", side_effect=[("us", []), ValueError("coverage gap"),
+                                                        ("fallback", []), ("ru", [])]):
+            self.assertEqual(dem.automatic_dem(us)[0], "us")
+            global_dem.assert_not_called()
+            self.assertEqual(dem.automatic_dem(us)[0], "fallback")
+            self.assertEqual(dem.automatic_dem(ru)[0], "ru")
+            self.assertEqual(usgs.call_count, 2)
+            self.assertEqual(global_dem.call_count, 2)
+
     def test_project_cache_and_payload_follow_map_origin(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
