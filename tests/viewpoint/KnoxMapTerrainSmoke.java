@@ -42,6 +42,18 @@ public final class KnoxMapTerrainSmoke {
         Method read = dataClass.getDeclaredMethod("read", String.class, List.class, File.class);
         read.setAccessible(true);
         Object data = read.invoke(null, map.getAbsolutePath(), headers, cache);
+        Class<?> settings = Class.forName("viewpoint.far.ReliefSettings");
+        Field setting = settings.getDeclaredField("HEIGHT");
+        setting.setAccessible(true);
+        Object knob = setting.get(null);
+        Method get = knob.getClass().getMethod("get");
+        float normal = (float)get.invoke(knob);
+        knoxmap.terrain.Bridge.enterFrame();
+        float scaled = (float)get.invoke(knob);
+        knoxmap.terrain.Bridge.leaveFrame();
+        if (scaled != normal * 2 || (float)get.invoke(knob) != normal)
+            throw new AssertionError("Unexpected Viewpoint height multiplier");
+        System.out.println("Height control: " + normal + " -> " + scaled + " -> " + get.invoke(knob));
         Field grid = dataClass.getDeclaredField("grid");
         grid.setAccessible(true);
         Object field = grid.get(data);

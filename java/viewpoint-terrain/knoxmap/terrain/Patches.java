@@ -9,6 +9,25 @@ import net.bytebuddy.implementation.bytecode.assign.Assigner;
 public final class Patches {
     private Patches() {}
 
+    // Scale only the render-time height used to construct the lift and its
+    // distance bands. The settings UI and cached terrain keep their own units.
+    @Patch(className="viewpoint.far.Relief", methodName="frame")
+    public static class FrameHeight {
+        @Advice.OnMethodEnter
+        public static void enter() { Bridge.enterFrame(); }
+
+        @Advice.OnMethodExit(onThrowable=Throwable.class)
+        public static void exit() { Bridge.leaveFrame(); }
+    }
+
+    @Patch(className="viewpoint.platform.LiveSettings$Number", methodName="get")
+    public static class Height {
+        @Advice.OnMethodExit
+        public static void exit(@Advice.This Object setting, @Advice.Return(readOnly=false) float value) {
+            value = Bridge.displayHeight(setting, value);
+        }
+    }
+
     // Viewpoint 0.1.7 normally only starts relief for Muldraugh. A standalone
     // generated map carries its own source. Prefer the vanilla path when it
     // is also present so its own ground data still participates in fitting.

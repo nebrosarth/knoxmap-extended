@@ -16,6 +16,20 @@ public final class Bridge {
     private static final ThreadLocal<List<Terrain>> FITTING = new ThreadLocal<>();
     private static final ThreadLocal<Boolean> READING_ROADS = new ThreadLocal<>();
     private static Integer originalHillsMode;
+    private static volatile Object heightSetting;
+    private static volatile Thread reliefThread;
+
+    public static void enterFrame() {
+        if (heightSetting != null) reliefThread = Thread.currentThread();
+    }
+
+    public static void leaveFrame() {
+        reliefThread = null;
+    }
+
+    public static float displayHeight(Object setting, float value) {
+        return setting == heightSetting && Thread.currentThread() == reliefThread ? value * 2f : value;
+    }
 
     private Bridge() {}
 
@@ -324,7 +338,21 @@ public final class Bridge {
     }
 
     public static void prepareMode(List<?> headers) {
-        if (files(headers).isEmpty()) restoreNativeHills(); else selectNativeHills();
+        heightSetting = null;
+        if (files(headers).isEmpty()) {
+            restoreNativeHills();
+            return;
+        }
+        selectNativeHills();
+        try {
+            Class<?> settings = Class.forName("viewpoint.far.ReliefSettings");
+            Field height = settings.getDeclaredField("HEIGHT");
+            height.setAccessible(true);
+            heightSetting = height.get(null);
+            log("KnoxMap relief height multiplier x2 enabled");
+        } catch (ReflectiveOperationException ex) {
+            log("Cannot apply height multiplier: " + ex);
+        }
     }
 
     public static void log(String message) { System.out.println("[KnoxMapTerrain] " + message); }
