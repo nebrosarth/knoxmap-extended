@@ -110,8 +110,13 @@ hand-authored data every time.
   elevation tiles covering the actual rotated map during generation.
 - **Does:** stores an eight-tile elevation grid in the map project. Packaging
   attaches the final world origin and four-tile road/water classes from the
-  ground bitmap. The shared `KnoxMapViewpointTerrain` mod passes that data to
-  Viewpoint's terrain fitter for its water levels, foundations and road grades.
+  ground bitmap. Packaging runs the installed Viewpoint fitter in a separate
+  JVM with up to 4 GiB of heap. It checks the resulting `knoxmap-relief.bin`
+  before replacing installed cells. The shared companion loads this grid via
+  Viewpoint's shipped-terrain reader, with a fingerprint of elevations, ground,
+  street data and active lot headers. A single generated terrain map uses its
+  own footprint at its original coordinates and omits Kentucky relief. Multiple
+  simultaneous terrain maps use the runtime fitter and require more memory.
 - **Playing:** enable the companion alongside ZombieBuddy and Project Viewpoint,
   approve its Java JAR, and restart. Rolling Hills can be present in Viewpoint
   terrain mode. Ordinary isometric game collision still uses PZ's tile levels.

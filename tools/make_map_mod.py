@@ -1000,7 +1000,20 @@ def package(project_dir: str, name: str, mod_id: str,
     terrain_payload = Path(project_dir) / viewpoint_dem.MAP_FILE
     if terrain_enabled:
         # Build/validate before replacing any installed map cells.
+        import tempfile
         viewpoint_dem.package_payload(Path(project_dir), terrain_payload)
+        with tempfile.TemporaryDirectory(dir=project_dir, prefix=".terrain-fit-") as staging:
+            stage = Path(staging)
+            for source in [terrain_payload, *cells, *extras]:
+                path = Path(source)
+                if path.suffix != ".lotheader" and path.name not in (viewpoint_dem.MAP_FILE, "streets.xml"):
+                    continue
+                try:
+                    os.link(path, stage / path.name)
+                except OSError:
+                    shutil.copyfile(path, stage / path.name)
+            fitted = viewpoint_dem.bake_map(stage)
+            os.replace(fitted, Path(project_dir) / viewpoint_dem.BAKED_FILE)
         viewpoint_dem.install_companion(Path(mods_dir))
     fence_mods = _fence_mods(project_dir, cells)
 
@@ -1084,6 +1097,7 @@ def package(project_dir: str, name: str, mod_id: str,
     spawn_picture = write_spawn_pyramid(project_dir, map_dir)
     if terrain_enabled:
         shutil.copy2(terrain_payload, os.path.join(map_dir, viewpoint_dem.MAP_FILE))
+        shutil.copy2(Path(project_dir) / viewpoint_dem.BAKED_FILE, os.path.join(map_dir, viewpoint_dem.BAKED_FILE))
 
     # Build 42 scans version folders, and each needs its own copy of mod.info —
     # a root-only one leaves the mod invisible in the in-game Mods menu. An

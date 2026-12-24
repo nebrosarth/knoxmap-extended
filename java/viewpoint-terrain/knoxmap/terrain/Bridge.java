@@ -9,6 +9,8 @@ import java.util.*;
 /** Supplies map-local elevation and ground classes to Viewpoint's relief fitter. */
 public final class Bridge {
     public static final String FILE = "knoxmap-heights.bin";
+    public static final String BAKED = "knoxmap-relief.bin";
+    private static final ThreadLocal<Path> PACKAGED = new ThreadLocal<>();
     private static final int GRID_STEP = 4;
     private static final int MAX_NODES = 64_000_000;
     private static final ThreadLocal<List<Terrain>> FITTING = new ThreadLocal<>();
@@ -74,11 +76,12 @@ public final class Bridge {
 
     /** Invalidate Viewpoint's own baked relief when our per-map input changes. */
     public static long digest(long original, List<?> headers) {
+        PACKAGED.remove();
         try {
             List<Path> paths = files(headers);
             if (paths.isEmpty()) return original;
             MessageDigest hash = MessageDigest.getInstance("SHA-256");
-            hash.update("KnoxMap terrain fitter v2".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            hash.update("KnoxMap terrain fitter v3".getBytes(java.nio.charset.StandardCharsets.UTF_8));
             Set<Path> directories = new HashSet<>();
             for (Path path : paths) {
                 directories.add(path.getParent());
@@ -101,11 +104,36 @@ public final class Bridge {
                 hashFile(hash, path);
             }
             long value = java.nio.ByteBuffer.wrap(hash.digest()).getLong();
+            if (paths.size() == 1) {
+                Path baked = paths.get(0).resolveSibling(BAKED);
+                if (Files.isRegularFile(baked)) {
+                    PACKAGED.set(baked);
+                    return value;
+                }
+            }
             return original ^ value;
         } catch (Exception ex) {
             log("Cannot fingerprint map elevation: " + ex);
             return original;
         }
+    }
+
+    public static Object packaged(Object original, Class<?> reliefFile) {
+        Path path = PACKAGED.get();
+        PACKAGED.remove();
+        if (path == null) return original;
+        try {
+            Method read = reliefFile.getDeclaredMethod("read", File.class);
+            read.setAccessible(true);
+            Object fitted = read.invoke(null, path.toFile());
+            if (fitted != null) {
+                log("Opened packaged relief " + path);
+                return fitted;
+            }
+        } catch (Exception ex) {
+            log("Cannot read packaged relief: " + ex);
+        }
+        return original;
     }
 
     private static void hashFile(MessageDigest hash, Path path) throws IOException {
@@ -133,20 +161,40 @@ public final class Bridge {
         return false;
     }
 
-    public static Object begin(Object grid, List<?> headers) {
+    public static Object[] begin(Object grid, String directory, List<?> headers) {
         FITTING.remove();
+        Object[] originalArgs = {grid, directory, headers};
         try {
             List<Path> paths = files(headers);
-            if (paths.isEmpty()) return grid;
+            if (paths.isEmpty()) return originalArgs;
             List<Terrain> terrains = new ArrayList<>();
             for (Path path : paths) terrains.add(Terrain.read(path));
 
             boolean preserve = vanilla(headers);
             int oldWidth = number(grid, "width"), oldHeight = number(grid, "height");
-            int width = preserve ? oldWidth : 2, height = preserve ? oldHeight : 2;
+            int width = 2, height = 2;
             for (Terrain t : terrains) {
                 width = Math.max(width, (int)(((long)t.x + t.width + GRID_STEP - 1) / GRID_STEP + 1));
                 height = Math.max(height, (int)(((long)t.y + t.height + GRID_STEP - 1) / GRID_STEP + 1));
+            }
+            // A small map beside Kentucky may be tens of thousands of tiles
+            // east of it. Keep world coordinates, but skip Kentucky fitting
+            // when the combined rectangle would exhaust the game's heap.
+            Runtime runtime = Runtime.getRuntime();
+            long available = runtime.maxMemory() - runtime.totalMemory() + runtime.freeMemory();
+            long combined = (long)Math.max(width, oldWidth) * Math.max(height, oldHeight);
+            if (preserve && combined > Math.min(MAX_NODES, available / 80)) {
+                preserve = false;
+                Set<Path> folders = new HashSet<>();
+                for (Path path : paths) folders.add(path.getParent());
+                headers = headers.stream().filter(item -> item instanceof File f
+                        && folders.contains(f.toPath().toAbsolutePath().normalize().getParent())).toList();
+                directory = paths.get(0).getParent().toString();
+                log("Fitting only generated maps at their original coordinates; Kentucky relief omitted for memory");
+            }
+            if (preserve) {
+                width = Math.max(width, oldWidth);
+                height = Math.max(height, oldHeight);
             }
             long nodes = (long)width * height;
             if (nodes > MAX_NODES || width > 16384 || height > 16384) {
@@ -155,8 +203,6 @@ public final class Bridge {
             // Fitting uses several full-grid float/boolean working arrays in
             // addition to the resulting relief field. Leave room for them and
             // the game rather than exhausting the Java heap on distant maps.
-            Runtime runtime = Runtime.getRuntime();
-            long available = runtime.maxMemory() - runtime.totalMemory() + runtime.freeMemory();
             if (nodes > available / 64) {
                 throw new IOException("Not enough Java heap for Viewpoint terrain fitting at " + width + "x" + height
                         + "; use standalone placement or increase the game's Java heap");
@@ -177,11 +223,11 @@ public final class Bridge {
             Object result = grid.getClass().getConstructor(int.class, int.class, float[].class).newInstance(width, height, values);
             FITTING.set(terrains);
             log("Viewpoint fitting grid " + width + "x" + height + ", " + terrains.size() + " KnoxMap map(s)");
-            return result;
+            return new Object[]{result, directory, headers};
         } catch (Exception ex) {
             FITTING.remove();
             log("Cannot load real elevation: " + ex);
-            return grid;
+            return originalArgs;
         }
     }
 

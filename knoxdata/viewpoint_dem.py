@@ -20,6 +20,7 @@ STEP = 8
 GROUND_STEP = 4
 PROJECT_FILE = "knoxmap-elevation.npz"
 MAP_FILE = "knoxmap-heights.bin"
+BAKED_FILE = "knoxmap-relief.bin"
 MAGIC = b"KMH1"
 BASE = "https://copernicus-dem-30m.s3.amazonaws.com"
 ATTRIBUTION = ("Copernicus DEM GLO-30, © DLR e.V. 2010–2014 and © Airbus Defence and "
@@ -196,6 +197,41 @@ def package_payload(project: Path, destination: Path):
     return stats
 
 
+def bake_map(map_dir: Path):
+    """Run the installed Viewpoint fitter in an isolated JVM before the game starts."""
+    import subprocess
+    import tempfile
+    import knoxpaths
+
+    game = knoxpaths.pz_install_dir()
+    if not game:
+        raise FileNotFoundError("Viewpoint relief needs the Project Zomboid installation path.")
+    game = Path(game)
+    roots = [knoxpaths.zomboid_user_dir() / "mods" / "Viewpoint"]
+    roots.extend(lib / "steamapps/workshop/content/108600/3809306528/mods/Viewpoint"
+                 for lib in knoxpaths._steam_libraries())
+    vp = next((root / "42/media/java/client/Viewpoint.jar" for root in roots
+               if (root / "42/media/java/client/Viewpoint.jar").is_file()), None)
+    if vp is None:
+        raise FileNotFoundError("Install Project Viewpoint to precompute the map's real terrain.")
+    jar = Path(__file__).resolve().parents[1] / "knoxbuild/data/KnoxMapViewpointTerrain.jar"
+    java = game / "jre64/bin" / ("java.exe" if os.name == "nt" else "java")
+    if not java.is_file():
+        java = Path("java")
+    classpath = os.pathsep.join(map(str, (jar, vp, game / "projectzomboid.jar", game / "ZombieBuddy.jar")))
+    destination = map_dir / BAKED_FILE
+    with tempfile.TemporaryDirectory(dir=map_dir, prefix=".terrain-") as scratch:
+        part = Path(scratch) / BAKED_FILE
+        result = subprocess.run([str(java), "-Xmx4g", "-cp", classpath, "knoxmap.terrain.Bake",
+                                 str(map_dir.resolve()), str(part.resolve())],
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        if result.returncode or not part.is_file():
+            raise RuntimeError("Viewpoint terrain fitting failed: " + result.stdout[-1600:])
+        os.replace(part, destination)
+    return destination
+
+
 def install_companion(mods_dir: Path):
     """Install the one shared Java mod alongside any generated terrain map."""
     import shutil
@@ -208,7 +244,7 @@ def install_companion(mods_dir: Path):
     info = ("name=KnoxMap Viewpoint Terrain\n"
             f"id={name}\n"
             "description=Real-world relief for generated KnoxMap maps using Viewpoint terrain.\n"
-            "modversion=0.1.0\n"
+            "modversion=0.2.0\n"
             "versionMin=42.22\nversionMax=42.23\n"
             "require=\\ZombieBuddy,\\Viewpoint\n"
             "loadModAfter=Viewpoint,ViewpointRollingHills\n"

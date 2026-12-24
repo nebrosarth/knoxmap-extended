@@ -31,6 +31,13 @@ public final class KnoxMapTerrainSmoke {
 
         List<File> headers = Arrays.stream(Objects.requireNonNull(map.listFiles()))
                 .filter(f -> f.getName().endsWith(".lotheader")).toList();
+        if (args.length > 3) {
+            File vanilla = new File(args[3]);
+            headers = new ArrayList<>(headers);
+            headers.addAll(Arrays.stream(Objects.requireNonNull(vanilla.listFiles()))
+                    .filter(f -> f.getName().endsWith(".lotheader")).toList());
+            map = vanilla;
+        }
         Class<?> dataClass = Class.forName("viewpoint.far.ReliefData");
         Method read = dataClass.getDeclaredMethod("read", String.class, List.class, File.class);
         read.setAccessible(true);
@@ -49,7 +56,7 @@ public final class KnoxMapTerrainSmoke {
             high = Math.max(high, n);
         }
         int expectedWidth, expectedHeight;
-        try (DataInputStream in = new DataInputStream(new FileInputStream(new File(map, "knoxmap-heights.bin")))) {
+        try (DataInputStream in = new DataInputStream(new FileInputStream(new File(args[0], "knoxmap-heights.bin")))) {
             if (in.readInt() != 0x4b4d4831) throw new AssertionError("Missing KMH1 data");
             int ox = in.readInt(), oy = in.readInt(), w = in.readInt(), h = in.readInt();
             expectedWidth = (ox + w + 3) / 4 + 1;

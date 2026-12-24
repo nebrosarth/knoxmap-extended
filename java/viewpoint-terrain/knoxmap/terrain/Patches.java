@@ -38,12 +38,21 @@ public final class Patches {
         }
     }
 
+    @Patch(className="viewpoint.far.ReliefFile", methodName="shipped")
+    public static class Packaged {
+        @Advice.OnMethodExit(suppress=Exception.class)
+        public static void exit(@Advice.AllArguments Object[] args, @Advice.Origin Class<?> type,
+                                @Advice.Return(readOnly=false, typing=Assigner.Typing.DYNAMIC) Object result) {
+            result = Bridge.packaged(result, type);
+        }
+    }
+
     @Patch(className="viewpoint.far.ReliefData$Sources", methodName="read")
     public static class SourceGrid {
         @Advice.OnMethodEnter(suppress=Exception.class)
         public static void enter(@Advice.AllArguments(readOnly=false, typing=Assigner.Typing.DYNAMIC) Object[] args) {
             if (args.length == 3 && args[2] instanceof List<?> list) {
-                args = new Object[]{Bridge.begin(args[0], list), args[1], args[2]};
+                args = Bridge.begin(args[0], (String)args[1], list);
             }
         }
 
