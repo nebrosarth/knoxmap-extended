@@ -12,6 +12,7 @@ public final class Bridge {
     public static final String BAKED = "knoxmap-relief.bin";
     private static final String DECKS = "knoxmap-bridges.bin";
     private static final ThreadLocal<List<Path>> DECK_FILES = new ThreadLocal<>();
+    private static volatile Map<Long, BitSet> crossings = Map.of();
     private static final ThreadLocal<Path> PACKAGED = new ThreadLocal<>();
     private static final int GRID_STEP = 4;
     private static final int MAX_NODES = 64_000_000;
@@ -93,17 +94,22 @@ public final class Bridge {
     /** Invalidate Viewpoint's own baked relief when our per-map input changes. */
     public static long digest(long original, List<?> headers) {
         PACKAGED.remove();
+        crossings = Map.of();
         try {
             List<Path> paths = files(headers);
             if (paths.isEmpty()) return original;
             MessageDigest hash = MessageDigest.getInstance("SHA-256");
-            hash.update("KnoxMap terrain fitter v3".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            hash.update("KnoxMap terrain fitter v4".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            Map<Long, BitSet> blocks = new HashMap<>();
             Set<Path> directories = new HashSet<>();
             for (Path path : paths) {
                 directories.add(path.getParent());
                 hashFile(hash, path);
                 Path decks = path.resolveSibling(DECKS);
-                if (Files.isRegularFile(decks)) hashFile(hash, decks);
+                if (Files.isRegularFile(decks)) {
+                    hashFile(hash, decks);
+                    indexDecks(decks, blocks);
+                }
                 Path roads = path.resolveSibling("streets.xml");
                 if (Files.isRegularFile(roads)) hashFile(hash, roads);
             }
@@ -121,6 +127,7 @@ public final class Bridge {
                 hash.update(path.getFileName().toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
                 hashFile(hash, path);
             }
+            crossings = blocks;
             long value = java.nio.ByteBuffer.wrap(hash.digest()).getLong();
             if (paths.size() == 1) {
                 Path baked = paths.get(0).resolveSibling(BAKED);
@@ -133,6 +140,76 @@ public final class Bridge {
         } catch (Exception ex) {
             log("Cannot fingerprint map elevation: " + ex);
             return original;
+        }
+    }
+
+    private static long blockKey(int x, int y) {
+        return ((long)x << 32) | (y & 0xffffffffL);
+    }
+
+    // Shell pages are 64 squares wide. Index only the neighbourhood of
+    // generated bridge decks, including the last row of interpolated cells.
+    private static void indexDecks(Path path, Map<Long, BitSet> blocks) throws IOException {
+        try (DataInputStream in = new DataInputStream(new BufferedInputStream(Files.newInputStream(path)))) {
+            if (in.readInt() != 0x4b4d4231) throw new IOException("Invalid KMB1 header");
+            while (in.available() > 0) {
+                in.skipNBytes(28);
+                int count = in.readInt();
+                if (count < 0 || count > MAX_NODES) throw new IOException("Invalid deck size");
+                for (int i = 0; i < count; i++) {
+                    int gx = in.readInt(), gy = in.readInt();
+                    in.skipNBytes(8);
+                    if (gx < 0 || gy < 0 || gx >= 16384 || gy >= 16384)
+                        throw new IOException("Invalid deck coordinate");
+                    for (int y = gy * GRID_STEP - GRID_STEP; y < gy * GRID_STEP + GRID_STEP; y++) {
+                        for (int x = gx * GRID_STEP - GRID_STEP; x < gx * GRID_STEP + GRID_STEP; x++) {
+                            long key = blockKey(x >> 6, y >> 6);
+                            blocks.computeIfAbsent(key, k -> new BitSet(4096)).set((y & 63) * 64 + (x & 63));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // DeckWater supplies the near mesh. Extend the same water plane into
+    // shell pages, where the asphalt hides the river in the ground bitmap.
+    public static void riverSurface(Object recipe, int blockX, int blockY) {
+        BitSet cells = crossings.get(blockKey(blockX, blockY));
+        if (cells == null) return;
+        try {
+            ClassLoader loader = recipe.getClass().getClassLoader();
+            Class<?> relief = loader.loadClass("viewpoint.render.FarRelief");
+            Object grid = relief.getMethod("walls").invoke(null);
+            if (grid == null) return;
+            Class<?> tiles = loader.loadClass("viewpoint.far.FarTiles");
+            Method lookup = tiles.getDeclaredMethod("byName");
+            lookup.setAccessible(true);
+            Object water = ((Map<?, ?>)lookup.invoke(null)).get("blends_natural_02_0");
+            if (water == null) return;
+            Object page = field(water, "page").get(water);
+            Object uv = field(water, "map").get(water);
+            if (page == null || uv == null) return;
+            Method floor = loader.loadClass("viewpoint.world.TileMeshes").getDeclaredMethod("floorMesh");
+            floor.setAccessible(true);
+            Object mesh = floor.invoke(null);
+            Class<?> type = grid.getClass();
+            Method wet = type.getMethod("wet", double.class, double.class);
+            Method ground = type.getMethod("metresAt", double.class, double.class);
+            Method surface = type.getMethod("waterAt", double.class, double.class);
+            Method place = recipe.getClass().getMethod("place", recipe.getClass(),
+                    loader.loadClass("zombie.core.textures.TextureID"), loader.loadClass("viewpoint.world.TileMesh"),
+                    float[].class, float.class, float.class, float.class, int.class);
+            for (int i = cells.nextSetBit(0); i >= 0; i = cells.nextSetBit(i + 1)) {
+                float x = blockX * 64 + (i & 63) + .5f, y = blockY * 64 + (i >> 6) + .5f;
+                if (!(boolean)wet.invoke(grid, (double)x, (double)y)) continue;
+                float deck = (float)ground.invoke(grid, (double)x, (double)y);
+                float river = (float)surface.invoke(grid, (double)x, (double)y);
+                if (deck - river >= .25f)
+                    place.invoke(null, recipe, page, mesh, uv, x, y, 0f, 2052);
+            }
+        } catch (ReflectiveOperationException ex) {
+            log("Cannot draw river under distant deck: " + ex);
         }
     }
 

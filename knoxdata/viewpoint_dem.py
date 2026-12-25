@@ -217,7 +217,7 @@ def prepare(project: Path, dem_dir: Path | None = None, *, projection=None):
 
 
 def ground_mask(project: Path, width: int, height: int):
-    """Viewpoint's road/water fitting classes, sampled from the final ground BMP."""
+    """Viewpoint ground classes, including water hidden by ground-level decks."""
     from PIL import Image
     from generator import pz_colors as C
 
@@ -244,7 +244,61 @@ def ground_mask(project: Path, width: int, height: int):
             target[np.isin(blocks, packed(gravel)).sum(axis=(1, 3)) >= 8] = 4
             target[np.isin(blocks, packed(paved)).sum(axis=(1, 3)) >= 8] = 2
             target[(blocks == packed((C.WATER,))[0]).sum(axis=(1, 3)) >= 8] = 1
+    _bridge_water(project, out)
     return out
+
+
+def _bridge_water(project, ground):
+    """Keep the river connected under the road for Viewpoint's DeckWater pass."""
+    from shapely import distance, line_locate_point, points
+    from shapely.geometry import LineString
+
+    path = project / f"{project.name}_structures.json"
+    if not path.is_file():
+        return
+    for span in json.loads(path.read_text(encoding="utf-8")).get("spans", ()):
+        line = LineString(span["coords"])
+        half = span["width"] / 2
+        channels = span.get("channels")
+        if channels is None:
+            # Older projects only saved the midpoint. Require water on both
+            # sides of the road before connecting each cross-section.
+            channels = _survey_banks(line, half, ground)
+        # Cover the full relief interpolation footprint at each deck edge.
+        radius = half + 2 * GROUND_STEP
+        for start, end in channels:
+            for s in np.arange(start, end, 64):
+                stop = min(s + 64, end)
+                centre = line.interpolate((s + stop) / 2)
+                reach = radius + (stop - s) / 2
+                x0 = max(0, math.floor((centre.x - reach) / GROUND_STEP))
+                y0 = max(0, math.floor((centre.y - reach) / GROUND_STEP))
+                x1 = min(ground.shape[1], math.ceil((centre.x + reach) / GROUND_STEP) + 1)
+                y1 = min(ground.shape[0], math.ceil((centre.y + reach) / GROUND_STEP) + 1)
+                if x0 >= x1 or y0 >= y1:
+                    continue
+                yy, xx = np.mgrid[y0:y1, x0:x1]
+                samples = points(xx * GROUND_STEP, yy * GROUND_STEP)
+                along = line_locate_point(line, samples)
+                mask = (along >= s) & (along <= stop) & (distance(line, samples) <= radius)
+                ground[y0:y1, x0:x1][mask] = 1
+
+
+def _survey_banks(line, half, ground):
+    stations = np.arange(0, line.length, GROUND_STEP)
+    if not len(stations):
+        return []
+    xy = np.array([line.interpolate(s).coords[0] for s in stations])
+    tangent = np.array([line.interpolate(s + 1).coords[0] for s in stations]) - xy
+    normal = tangent[:, ::-1] * [-1, 1] * (half + 6)
+    wet = np.ones(len(stations), dtype=bool)
+    for bank in (xy + normal, xy - normal):
+        x, y = np.floor(bank / GROUND_STEP).astype(int).T
+        valid = (x >= 0) & (y >= 0) & (x < ground.shape[1]) & (y < ground.shape[0])
+        wet &= valid
+        wet[valid] &= ground[y[valid], x[valid]] == 1
+    edges = np.flatnonzero(np.diff(np.r_[False, wet, False])).reshape(-1, 2)
+    return [(a * GROUND_STEP, b * GROUND_STEP) for a, b in edges if b - a >= 2]
 
 
 def package_payload(project: Path, destination: Path):

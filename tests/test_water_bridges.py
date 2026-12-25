@@ -136,6 +136,7 @@ class LongSpans(unittest.TestCase):
         land, made = self.crossing(lit="yes", maxheight="4")
         self.assertEqual(made["bridges"], 1)
         self.assertEqual(made["spans"][0]["clearance"], 5)
+        self.assertEqual(len(made["spans"][0]["channels"]), 1)
         tiles = made["tiles"]
         self.assertTrue(any(t.startswith("knoxbridge_rb") and z >= 1 for x, y, z, l, t in tiles))
         self.assertTrue(any(t.startswith("lighting_outdoor_") for x, y, z, l, t in tiles))
@@ -154,6 +155,24 @@ class LongSpans(unittest.TestCase):
         self.assertEqual(made["spans"][0]["clearance"], 6.5)
         self.assertTrue(all(z == 0 and t.startswith(("knoxbridge_br", "fencing_"))
                             for _, _, z, _, t in made["tiles"]))
+
+    def test_isometric_lap_only_extends_longitudinal_beams(self):
+        from knoxbuild.bridge_assets import _members, _projected_members
+
+        for code in ("rt94", "rta4", "rt93", "rt4a"):
+            beams = list(_members(code, 4))
+            projected = list(_projected_members(code, 4))
+            for (a, b, size, _), (start, end, _, _) in zip(beams, projected):
+                length = np.linalg.norm(b - a)
+                if size == .32:
+                    self.assertGreater(np.linalg.norm(end - start), length)
+                elif size == .16:
+                    self.assertLess(np.linalg.norm(end - start), length)
+                    self.assertGreaterEqual(min(start[2], end[2]), min(a[2], b[2]))
+                    self.assertLessEqual(max(start[2], end[2]), max(a[2], b[2]))
+                else:
+                    np.testing.assert_array_equal(start, a)
+                    np.testing.assert_array_equal(end, b)
 
     def test_package_and_remove_both_views(self):
         from knoxbuild.bridge_assets import package_bridges, FOLDER
@@ -183,6 +202,25 @@ class LongSpans(unittest.TestCase):
             self.assertEqual(package_bridges(root, []), "")
             self.assertFalse(pack.exists())
             self.assertFalse((media / FOLDER).exists())
+
+    def test_water_under_deck_respects_islands_and_banks(self):
+        from knoxdata import viewpoint_dem as dem
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / f"{root.name}_structures.json"
+            span = dict(coords=[[0, 100], [300, 100]], width=12)
+            for legacy in (True, False):
+                if not legacy:
+                    span["channels"] = [[40, 100], [160, 260]]
+                path.write_text(json.dumps({"spans": [span]}))
+                mask = np.full((75, 75), 2, dtype=np.uint8)
+                for rows in (slice(0, 24), slice(27, 75)):
+                    mask[rows, 10:25] = mask[rows, 40:65] = 1
+                dem._bridge_water(root, mask)
+                self.assertEqual(mask[25, 16], 1)
+                self.assertEqual(mask[25, 45], 1)
+                self.assertEqual(mask[25, 32], 2)
+                self.assertEqual(mask[25, 4], 2)
 
     def test_terrain_profile_uses_world_origin_and_tapers_at_both_ends(self):
         import struct

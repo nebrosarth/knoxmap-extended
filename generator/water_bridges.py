@@ -72,7 +72,14 @@ def plan_span(plan, run, deck, parts, water, width, mpt, proj):
     ox, oy = getattr(proj, "offset_x", 0), getattr(proj, "offset_y", 0)
     coords = [[round(x + ox, 3), round(y + oy, 3)] for x, y in line.coords]
     height = min(clearance(tags, wet_m), line.length * mpt / 28)
+    # Keep every river crossing under the asphalt, including split channels.
+    # Express them along the final deck so the mask survives chunk translation.
+    channels = []
+    for part in getattr(wet, "geoms", [wet]):
+        if part.geom_type == "LineString" and part.length > 0:
+            channels.append(sorted(line.project(part.interpolate(s)) for s in (0, part.length)))
     plan.spans.append(dict(id=str(sorted(p[0].osm_id for p in ways)), coords=coords,
+                           channels=channels,
                            width=width, clearance=round(height, 2), centre=round(centre, 2)))
     plan.bridges += 1
 

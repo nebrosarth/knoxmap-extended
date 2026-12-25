@@ -91,6 +91,15 @@ public final class Patches {
         }
     }
 
+    @Patch(className="viewpoint.far.ShellMesher", methodName="ground")
+    public static class RiverSurface {
+        @Advice.OnMethodExit(suppress=Exception.class)
+        public static void exit(@Advice.Argument(0) Object recipe, @Advice.Argument(2) int blockX,
+                                @Advice.Argument(3) int blockY) {
+            Bridge.riverSurface(recipe, blockX, blockY);
+        }
+    }
+
     @Patch(className="viewpoint.far.ReliefGround", methodName="read")
     public static class Ground {
         @Advice.OnMethodExit(suppress=Exception.class)

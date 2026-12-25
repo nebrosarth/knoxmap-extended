@@ -55,8 +55,29 @@ def _members(code, index):
         yield apex, point(1, end + .28), .16, 0
 
 
-def _faces(code, index):
+def _projected_members(code, index):
+    """Keep the triangular web inside the chords at chunk seams."""
     for start, end, size, material in _members(code, index):
+        axis = end - start
+        # A neighbouring chunk may paint over the end of a long panel.
+        # Only the longitudinal chords and rails can run through a post.
+        if code[1] in ("t", "r") and max(abs(axis[0]), abs(axis[1])) > 0:
+            length = np.linalg.norm(axis[:2])
+            if code[1] == "t" and size < .2:
+                # Seat the diagonals inside the box chords.
+                inset = axis * (.12 / np.linalg.norm(axis))
+                start = start + inset
+                end = end - inset
+            else:
+                extension = axis * (min(1.1, length * .35) / length)
+                start = start - extension
+                end = end + extension
+        yield start, end, size, material
+
+
+def _faces(code, index, *, isometric=False):
+    members = _projected_members if isometric else _members
+    for start, end, size, material in members(code, index):
         axis = end - start
         right = np.cross(axis, [0, 0, 1] if axis[0] or axis[1] else [0, 1, 0])
         right *= size / (2 * np.linalg.norm(right))
@@ -82,6 +103,7 @@ def panel_art(code, index, model=None):
         a = i * 4 + 1
         for triangle in ((a, a+1, a+2), (a, a+2, a+3)):
             obj.append("f " + " ".join(f"{j}/{j}" for j in triangle))
+    for face, material in _faces(code, index, isometric=True):
         normal = np.cross(face[1] - face[0], face[2] - face[0])
         if normal.sum() <= 0:
             continue
