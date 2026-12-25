@@ -412,7 +412,7 @@ def bake_map(map_dir: Path):
     vp = viewpoint_jar()
     if vp is None:
         raise FileNotFoundError("Install Project Viewpoint to precompute the map's real terrain.")
-    jar = Path(__file__).resolve().parents[1] / "knoxbuild/data/KnoxMapViewpointTerrain.jar"
+    jar = Path(__file__).resolve().parents[1] / "knoxbuild/data/ViewpointTerrain.jar"
     java = game / "jre64/bin" / ("java.exe" if os.name == "nt" else "java")
     if not java.is_file():
         java = Path("java")
@@ -420,7 +420,7 @@ def bake_map(map_dir: Path):
     destination = map_dir / BAKED_FILE
     with tempfile.TemporaryDirectory(dir=map_dir, prefix=".terrain-") as scratch:
         part = Path(scratch) / BAKED_FILE
-        result = subprocess.run([str(java), "-Xmx4g", "-cp", classpath, "knoxmap.terrain.Bake",
+        result = subprocess.run([str(java), "-Xmx4g", "-cp", classpath, "viewpoint.terrain.Bake",
                                  str(map_dir.resolve()), str(part.resolve())],
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                                 errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -434,12 +434,12 @@ def install_companion(mods_dir: Path):
     """Install the one shared Java mod alongside any generated terrain map."""
     import shutil
 
-    name = "KnoxMapViewpointTerrain"
+    name = "ViewpointTerrain"
     root = mods_dir / name
     jar = Path(__file__).resolve().parents[1] / "knoxbuild" / "data" / (name + ".jar")
     if not jar.is_file():
         raise FileNotFoundError("KnoxMap terrain companion JAR is missing. Run tools/build_viewpoint_terrain.py.")
-    info = ("name=KnoxMap Viewpoint Terrain\n"
+    info = ("name=Viewpoint Terrain\n"
             f"id={name}\n"
             "description=Real-world relief for generated KnoxMap maps using Viewpoint terrain.\n"
             "modversion=0.3.0\n"
@@ -448,7 +448,7 @@ def install_companion(mods_dir: Path):
             "loadModAfter=Viewpoint,ViewpointRollingHills\n"
             "ZBVersionMin=2.3.0\n"
             f"javaJarFile=media/java/client/{name}.jar\n"
-            "javaPkgName=knoxmap.terrain\n")
+            "javaPkgName=viewpoint.terrain\n")
     java = root / "42" / "media" / "java" / "client"
     java.mkdir(parents=True, exist_ok=True)
     destination = java / jar.name

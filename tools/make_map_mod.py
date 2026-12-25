@@ -1076,7 +1076,7 @@ def package(project_dir: str, name: str, mod_id: str,
     works_with = (["Elevators (working lifts)"] if has_lifts else []) + \
         ["Spawn Selector (choose where to start)"]
     if terrain_enabled:
-        works_with.append("KnoxMap Viewpoint Terrain (real elevation)")
+        works_with.append("Viewpoint Terrain (real elevation)")
     desc = f"{desc} Optional: {', '.join(works_with)}."
 
     # lots=Muldraugh, KY tells the game which vanilla lot set to inherit room
@@ -1178,7 +1178,7 @@ def package(project_dir: str, name: str, mod_id: str,
         with open(os.path.join(mod_root, "HOW TO PLAY.txt"), "a", encoding="utf-8") as instructions:
             instructions.write("\nReal elevation in Viewpoint\n"
                                "---------------------------\n"
-                               "Enable KnoxMap Viewpoint Terrain alongside Project Viewpoint and ZombieBuddy.\n"
+                               "Enable Viewpoint Terrain alongside Project Viewpoint and ZombieBuddy.\n"
                                "Approve the companion JAR when ZombieBuddy asks. If Rolling Hills is enabled,\n"
                                "choose Viewpoint terrain in its terrain-source setting. Fully restart the game.\n"
                                "The map remains playable with the usual flat terrain in isometric view.\n")

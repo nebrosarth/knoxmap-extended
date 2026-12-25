@@ -13,8 +13,8 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "java" / "viewpoint-terrain" / "knoxmap" / "terrain"
-OUTPUT = ROOT / "knoxbuild" / "data" / "KnoxMapViewpointTerrain.jar"
+SOURCE = ROOT / "java" / "viewpoint-terrain" / "viewpoint" / "terrain"
+OUTPUT = ROOT / "knoxbuild" / "data" / "ViewpointTerrain.jar"
 
 
 def build(zombie_buddy: Path):

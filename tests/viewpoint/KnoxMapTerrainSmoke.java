@@ -19,7 +19,7 @@ public final class KnoxMapTerrainSmoke {
         Class<?> loader = Class.forName("me.zed_0xff.zombie_buddy.Loader");
         setField(loader, "g_instrumentation", ByteBuddyAgent.install());
         setField(loader, "g_verbosity", 1);
-        PatchEngine.applyPatches("knoxmap.terrain", ClassLoader.getSystemClassLoader());
+        PatchEngine.applyPatches("viewpoint.terrain", ClassLoader.getSystemClassLoader());
 
         Class<?> relief = Class.forName("viewpoint.far.Relief");
         Method want = relief.getDeclaredMethod("want", String.class);
@@ -48,9 +48,9 @@ public final class KnoxMapTerrainSmoke {
         Object knob = setting.get(null);
         Method get = knob.getClass().getMethod("get");
         float normal = (float)get.invoke(knob);
-        knoxmap.terrain.Bridge.enterFrame();
+        viewpoint.terrain.Bridge.enterFrame();
         float scaled = (float)get.invoke(knob);
-        knoxmap.terrain.Bridge.leaveFrame();
+        viewpoint.terrain.Bridge.leaveFrame();
         if (scaled != normal * 2 || (float)get.invoke(knob) != normal)
             throw new AssertionError("Unexpected Viewpoint height multiplier");
         System.out.println("Height control: " + normal + " -> " + scaled + " -> " + get.invoke(knob));
