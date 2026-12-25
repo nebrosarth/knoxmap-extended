@@ -1,0 +1,3 @@
+[submodule "vendor/viewpoint-terrain"]
+	path = vendor/viewpoint-terrain
+	url = https://github.com/nebrosarth/viewpoint-terrain

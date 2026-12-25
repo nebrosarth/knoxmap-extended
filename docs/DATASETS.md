@@ -121,7 +121,7 @@ choices in saved projects are preserved.
 - **Does:** stores an eight-tile elevation grid in the map project. Packaging
   attaches the final world origin and four-tile road/water classes from the
   ground bitmap. Packaging runs the installed Viewpoint fitter in a separate
-  JVM with up to 4 GiB of heap. It checks the resulting `knoxmap-relief.bin`
+  JVM with up to 4 GiB of heap. It checks the resulting `viewpoint-relief.bin`
   before replacing installed cells. The shared companion loads this grid via
   Viewpoint's shipped-terrain reader, with a fingerprint of elevations, ground,
   street data and active lot headers. A single generated terrain map uses its
@@ -136,7 +136,9 @@ choices in saved projects are preserved.
   may exceed its terrain memory or texture limits. Very high elevations are
   rebased and relief ranges above 600 m are compressed to fit its height format.
 - **Building the companion:** `python tools/build_viewpoint_terrain.py <ZombieBuddy.jar>`
-  with a JDK on PATH. The small generated JAR and source are shipped with KnoxMap.
+  with a JDK on PATH. The runtime source (Bridge, Patches) lives in the
+  `vendor/viewpoint-terrain` submodule, the build-time fitter (Bake) in
+  `java/viewpoint-bake`; the generated JAR ships with KnoxMap.
 
 ### `natural_earth` — Natural Earth 1:110m context
 - **Source:** `martynafford/natural-earth-geojson`, 1:110m themes.

@@ -68,7 +68,7 @@ public final class KnoxMapTerrainSmoke {
             high = Math.max(high, n);
         }
         int expectedWidth, expectedHeight;
-        try (DataInputStream in = new DataInputStream(new FileInputStream(new File(args[0], "knoxmap-heights.bin")))) {
+        try (DataInputStream in = new DataInputStream(new FileInputStream(new File(args[0], "viewpoint-heights.bin")))) {
             if (in.readInt() != 0x4b4d4831) throw new AssertionError("Missing KMH1 data");
             int ox = in.readInt(), oy = in.readInt(), w = in.readInt(), h = in.readInt();
             expectedWidth = (ox + w + 3) / 4 + 1;

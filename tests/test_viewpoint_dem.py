@@ -69,7 +69,7 @@ class ViewpointTerrain(unittest.TestCase):
             image.paste(C.WATER, (0, 0, 8, 8))
             image.paste(C.DARK_ASPHALT, (8, 0, 16, 8))
             image.save(project / "testmap.bmp")
-            payload = root / "knoxmap-heights.bin"
+            payload = root / "viewpoint-heights.bin"
             with patch.object(dem, "fetch_tiles", side_effect=AssertionError("cache should be used")):
                 with patch("knoxbuild.placement.project_origin", return_value=(7, 2)):
                     dem.package_payload(project, payload)

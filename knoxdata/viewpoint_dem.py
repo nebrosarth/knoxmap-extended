@@ -19,9 +19,9 @@ from generator.rendering.projection import Projector
 STEP = 8
 GROUND_STEP = 4
 PROJECT_FILE = "knoxmap-elevation.npz"
-MAP_FILE = "knoxmap-heights.bin"
-BAKED_FILE = "knoxmap-relief.bin"
-BRIDGE_FILE = "knoxmap-bridges.bin"
+MAP_FILE = "viewpoint-heights.bin"
+BAKED_FILE = "viewpoint-relief.bin"
+BRIDGE_FILE = "viewpoint-bridges.bin"
 MAGIC = b"KMH1"
 BASE = "https://copernicus-dem-30m.s3.amazonaws.com"
 ATTRIBUTION = ("Copernicus DEM GLO-30, © DLR e.V. 2010–2014 and © Airbus Defence and "
@@ -438,10 +438,10 @@ def install_companion(mods_dir: Path):
     root = mods_dir / name
     jar = Path(__file__).resolve().parents[1] / "knoxbuild" / "data" / (name + ".jar")
     if not jar.is_file():
-        raise FileNotFoundError("KnoxMap terrain companion JAR is missing. Run tools/build_viewpoint_terrain.py.")
+        raise FileNotFoundError("ViewpointTerrain companion JAR is missing. Run tools/build_viewpoint_terrain.py.")
     info = ("name=Viewpoint Terrain\n"
             f"id={name}\n"
-            "description=Real-world relief for generated KnoxMap maps using Viewpoint terrain.\n"
+            "description=Real-world relief for generated maps using Viewpoint terrain.\n"
             "modversion=0.3.0\n"
             "versionMin=42.22\nversionMax=42.23\n"
             "require=\\ZombieBuddy,\\Viewpoint\n"

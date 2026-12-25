@@ -31,7 +31,9 @@ output/*
 !output/.gitkeep
 
 # Setup installs the map tools here and writes local paths here.
-/vendor/
+# The viewpoint-terrain runtime submodule is the one tracked exception.
+/vendor/*
+!/vendor/viewpoint-terrain
 knoxmap_config.json
 
 # Optional user-supplied indoor survey files, separate from the generator.
