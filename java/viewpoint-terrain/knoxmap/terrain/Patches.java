@@ -81,6 +81,16 @@ public final class Patches {
         }
     }
 
+    // Live fitting is used when more than one terrain map is loaded.
+    @Patch(className="viewpoint.render.FarRelief$Field", methodName="of")
+    public static class Decks {
+        @Advice.OnMethodExit(suppress=Exception.class)
+        public static void exit(@Advice.AllArguments Object[] args, @Advice.Return Object result)
+                throws Exception {
+            if (args.length == 7) Bridge.liftDecks(result);
+        }
+    }
+
     @Patch(className="viewpoint.far.ReliefGround", methodName="read")
     public static class Ground {
         @Advice.OnMethodExit(suppress=Exception.class)

@@ -21,6 +21,7 @@ GROUND_STEP = 4
 PROJECT_FILE = "knoxmap-elevation.npz"
 MAP_FILE = "knoxmap-heights.bin"
 BAKED_FILE = "knoxmap-relief.bin"
+BRIDGE_FILE = "knoxmap-bridges.bin"
 MAGIC = b"KMH1"
 BASE = "https://copernicus-dem-30m.s3.amazonaws.com"
 ATTRIBUTION = ("Copernicus DEM GLO-30, © DLR e.V. 2010–2014 and © Airbus Defence and "
@@ -277,6 +278,64 @@ def package_payload(project: Path, destination: Path):
     return stats
 
 
+def bridge_profiles(project: Path, destination: Path):
+    """Sparse patches for the fitted four-tile grid, relative to river level."""
+    from shapely import distance, line_locate_point, points
+    from shapely.geometry import LineString
+    from knoxbuild.placement import project_origin
+
+    structures = project / f"{project.name}_structures.json"
+    spans = json.loads(structures.read_text(encoding="utf-8")).get("spans") if structures.exists() else None
+    if not spans:
+        destination.unlink(missing_ok=True)
+        return
+    proj, _ = project_geometry(project)
+    ox, oy = (v * 300 for v in project_origin(str(project), project.name))
+    with destination.open("wb") as file:
+        file.write(b"KMB1")
+        for span in spans:
+            line = LineString(span["coords"])
+            half = span["width"] / 2
+            lift = span["clearance"]
+            ramp = min(line.length * .45, lift * 18 / proj.meters_per_tile)
+            # Sample only a narrow ribbon, even on a diagonal city-wide crossing.
+            nodes = set()
+            reach = math.ceil(half / GROUND_STEP) + 2
+            for s in np.arange(0, line.length, GROUND_STEP):
+                p = line.interpolate(s)
+                cx, cy = round(p.x / GROUND_STEP), round(p.y / GROUND_STEP)
+                for y in range(max(0, cy-reach), min(proj.height//GROUND_STEP, cy+reach) + 1):
+                    for x in range(max(0, cx-reach), min(proj.width//GROUND_STEP, cx+reach) + 1):
+                        nodes.add((x * GROUND_STEP, y * GROUND_STEP))
+            if not nodes:
+                continue
+            coords = np.array(sorted(nodes))
+            samples = points(coords)
+            along = line_locate_point(line, samples)
+            t = np.minimum(1, np.minimum(along, line.length - along) / ramp)
+            # One extra node either side prevents the outside lane tilting into the river.
+            weight = np.clip((half + 8 - distance(line, samples)) / 4, 0, 1)
+            # Blend into untouched ground over the first few metres, then
+            # interpolate between the abutment and a constant deck elevation.
+            weight *= np.minimum(1, np.minimum(along, line.length - along) / 24)
+            approach = (1 - t*t*(3 - 2*t)) * np.where(along < line.length / 2, -1, 1)
+            centre = line.interpolate(span["centre"])
+            bank = line.interpolate(span["centre"] + 1)
+            # Read water beside the road, clear of its own fitted road bed.
+            wx = centre.x - (bank.y - centre.y) * (half + 8)
+            wy = centre.y + (bank.x - centre.x) * (half + 8)
+            valid = np.flatnonzero(weight > 0)
+            def world(x, y):
+                return ox + np.clip(x, 0, proj.width), oy + np.clip(y, 0, proj.height)
+
+            file.write(struct.pack(">7fi", *world(wx, wy), *world(*line.coords[0]),
+                                   *world(*line.coords[-1]), lift, len(valid)))
+            for i in valid:
+                x, y = coords[i]
+                file.write(struct.pack(">iiff", (ox + x)//GROUND_STEP, (oy + y)//GROUND_STEP,
+                                       weight[i], approach[i]))
+
+
 def viewpoint_jar():
     import knoxpaths
     roots = [knoxpaths.zomboid_user_dir() / "mods" / "Viewpoint"]
@@ -329,7 +388,7 @@ def install_companion(mods_dir: Path):
     info = ("name=KnoxMap Viewpoint Terrain\n"
             f"id={name}\n"
             "description=Real-world relief for generated KnoxMap maps using Viewpoint terrain.\n"
-            "modversion=0.2.0\n"
+            "modversion=0.3.0\n"
             "versionMin=42.22\nversionMax=42.23\n"
             "require=\\ZombieBuddy,\\Viewpoint\n"
             "loadModAfter=Viewpoint,ViewpointRollingHills\n"

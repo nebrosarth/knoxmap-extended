@@ -143,6 +143,21 @@ def _sprite_for(name: str, tw: int, tiles_dir, signs=None):
         return cached
     resample = Image.BILINEAR if tw <= 16 else Image.LANCZOS
     entry = None
+    if name.startswith("knoxbridge_"):
+        from knoxbuild.bridge_assets import panel_art, SPRITE
+        if SPRITE.fullmatch(name.encode("ascii")):
+            _, code, number = name.split("_")
+            panel, x, y = panel_art(code, int(number))
+            scale = tw / 128
+            width = max(1, round((x + panel.width) * scale) - round(x * scale))
+            height = max(1, round((y + panel.height) * scale) - round(y * scale))
+            rgba = np.ascontiguousarray(panel.resize((width, height), resample), dtype=np.uint8)
+            arr = rgba.astype(np.uint16)
+            alpha = arr[:, :, 3:4]
+            entry = (round(x * scale), round(y * scale), width, height,
+                     arr[:, :, :3] * alpha, 255 - alpha, False, rgba)
+            _lru_put(_SPRITE_CACHE, key, entry, _MAX_SPRITE_CACHE)
+            return entry
     m = re.match(r"^(.*)_(\d+)$", name)
     if m:
         sheet_name, idx = m.group(1), int(m.group(2))

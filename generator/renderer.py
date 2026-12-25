@@ -774,9 +774,15 @@ def render(features: Iterable[OSMFeature], south: float, west: float,
     # A bridge off square over water keeps its real angle: its tarmac is laid
     # along the way, the verges having been cut out of the ground so the river
     # shows beside the deck instead of a street-wide band crossing it.
-    for coords, width, cat in lifted.decks:
-        _draw_roads(landscape, [(width, [coords])],
-                    LANDSCAPE_FILL.get(cat, C.MEDIUM_ASPHALT))
+    for deck, cat in lifted.decks:
+        # Use the same tile centres as rail_water. The ordinary road brush
+        # shifts even widths, leaving one rail in the water and gaps opposite.
+        x0, y0, x1, y1 = deck.bounds
+        pixels = landscape.load()
+        fill = LANDSCAPE_FILL.get(cat, C.MEDIUM_ASPHALT)
+        for x, y in structures._covered_tiles(deck, max(0, math.floor(x0)), max(0, math.floor(y0)),
+                                             min(proj.width, math.ceil(x1)), min(proj.height, math.ceil(y1))):
+            pixels[x, y] = fill
 
     # Track and ballast share the same continuous route; painted after water and
     # straight bridge decks so railroads always cut uninterrupted across water.
@@ -994,6 +1000,7 @@ def render(features: Iterable[OSMFeature], south: float, west: float,
         _chunk_out["spawn_map"] = spawn_map
         _chunk_out["structures"] = {
             "bridges": lifted.bridges,
+            "spans": lifted.spans,
             "monuments": lifted.monuments,
             "tiles": lifted.rows(),
         }
@@ -1067,6 +1074,7 @@ def render(features: Iterable[OSMFeature], south: float, west: float,
 
     knoxfiles.write(os.path.join(output_dir, f"{map_name}_structures.json"),
                     {"bridges": lifted.bridges, "monuments": lifted.monuments,
+                     "spans": lifted.spans,
                      "tiles": lifted.rows()})
     cells_x, cells_y = proj.cell_grid()
     if _write_geojson:

@@ -45,11 +45,12 @@ def ru_monument_rows(rows: list) -> list:
 
 
 def build_structures(out_dir: str, map_name: str, bdir: str,
-                     ru_monuments: bool = False) -> tuple[list, dict]:
+                     ru_monuments: bool = False, *, data=None) -> tuple[list, dict]:
     from .world import Placement
 
-    path = os.path.join(out_dir, f"{map_name}_structures.json")
-    data = knoxfiles.read(path, "the bridges and monuments")
+    if data is None:
+        path = os.path.join(out_dir, f"{map_name}_structures.json")
+        data = knoxfiles.read(path, "the bridges and monuments")
     if not data:
         return [], {"bridges": 0, "monuments": 0, "tiles": 0}
     rows = data.get("tiles") or []

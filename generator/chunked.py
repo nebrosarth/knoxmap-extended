@@ -392,6 +392,7 @@ def render_chunked(
     total_chunks = len(x_ranges) * len(y_ranges)
 
     merged_bridges = 0
+    spans = {}
     merged_monuments = 0
     merged_tiles: list = []
     seen_struct_tiles: set[tuple[int, int, int, str]] = set()
@@ -400,6 +401,7 @@ def render_chunked(
     ckpt_path = os.path.join(output_dir, f".{map_name}_chunks.json")
     preview_wip_path = os.path.join(output_dir, f".{map_name}_preview_wip.png")
     sig = {
+        "bridge_version": 1,
         "w": w, "h": h, "cells_x": cells_x, "cells_y": cells_y,
         "chunk_cells": chunk_cells, "halo_tiles": halo_tiles,
         "meters_per_tile": float(meters_per_tile), "rotation": float(rotation),
@@ -429,6 +431,7 @@ def render_chunked(
             if ckpt.get("sig") == sig:
                 done_chunks = {(int(c[0]), int(c[1])) for c in ckpt.get("done", [])}
                 merged_bridges = int(ckpt.get("bridges", 0))
+                spans = {s["id"]: s for s in ckpt.get("spans", [])}
                 merged_monuments = int(ckpt.get("monuments", 0))
                 merged_tiles = list(ckpt.get("tiles", []))
                 seen_struct_tiles = {
@@ -466,7 +469,12 @@ def render_chunked(
         preview_img.paste(chunk_prev, (px0, py0))
 
         if st:
-            merged_bridges += int(st.get("bridges", 0))
+            profiles = st.get("spans", [])
+            merged_bridges += int(st.get("bridges", 0)) - len(profiles)
+            for profile in profiles:
+                if profile["id"] not in spans:
+                    merged_bridges += 1
+                    spans[profile["id"]] = profile
             merged_monuments += int(st.get("monuments", 0))
             for row in st.get("tiles", []):
                 rx, ry, rz, rlayer, rtile = row
@@ -488,6 +496,7 @@ def render_chunked(
             "sig": sig,
             "done": sorted(done_chunks),
             "bridges": merged_bridges,
+            "spans": list(spans.values()),
             "monuments": merged_monuments,
             "tiles": merged_tiles,
         })
@@ -629,6 +638,7 @@ def render_chunked(
                     R._openings_geojson(gate_feats, buckets))
     knoxfiles.write(os.path.join(output_dir, f"{map_name}_structures.json"),
                     {"bridges": merged_bridges, "monuments": merged_monuments,
+                     "spans": list(spans.values()),
                      "tiles": merged_tiles})
     knoxfiles.write(os.path.join(output_dir, f"{map_name}_places.json"),
                     R._places(place_feats, full_proj), ensure_ascii=False)

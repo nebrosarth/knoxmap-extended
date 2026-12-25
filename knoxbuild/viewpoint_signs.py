@@ -101,7 +101,6 @@ def write_model_pack(mod_root, sheets):
     on a vanilla PZ client without Viewpoint.
     """
     from .indoor_signs import _board
-    from .worldmap import lua_string
 
     mod_root = Path(mod_root)
     mod_id = mod_root.name
@@ -138,20 +137,25 @@ def write_model_pack(mod_root, sheets):
     for model_dir in (folder / "models").glob("knoxsign_*"):
         if model_dir.is_dir() and model_dir.name not in sprites:
             shutil.rmtree(model_dir)
+    write_loader(loader, mod_id, PACK_FOLDER, "Signs")
+    return count
+
+
+def write_loader(loader, mod_id, folder, label):
+    from .worldmap import lua_string
     # Viewpoint exposes ModelPacks.register(mod ID, relative manifest path).
     # Retry at boot/start because the Java class can become visible later.
     lua = (
         "local loaded = false\n"
-        "local function registerKnoxSigns()\n"
+        "local function registerPack()\n"
         "    if loaded or not Viewpoint or not Viewpoint.ModelPacks then return end\n"
         f"    local ok, result = pcall(Viewpoint.ModelPacks.register, {lua_string(mod_id)}, "
-        f"{lua_string('media/' + PACK_FOLDER + '/package.properties')})\n"
+        f"{lua_string('media/' + folder + '/package.properties')})\n"
         "    if ok and result then loaded = true end\n"
-        "    if not ok then print('[KnoxMap signs] ' .. tostring(result)) end\n"
+        f"    if not ok then print('[KnoxMap {label}] ' .. tostring(result)) end\n"
         "end\n"
-        "Events.OnGameBoot.Add(registerKnoxSigns)\n"
-        "Events.OnGameStart.Add(registerKnoxSigns)\n"
-        "registerKnoxSigns()\n"
+        "Events.OnGameBoot.Add(registerPack)\n"
+        "Events.OnGameStart.Add(registerPack)\n"
+        "registerPack()\n"
     )
     _write(loader, lua)
-    return count

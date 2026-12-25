@@ -2602,6 +2602,14 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
     pitches = sports.plan(out_dir, map_name, info, proj, settings, occupied, road_hierarchy,
                           road_weight, part_of_map=_stitch_out is not None)
     ground_taken = pitches.over(occupied) if pitches else occupied
+    # Reserve the posts before placing signs and street furniture. Later loose
+    # lots replace earlier painted tiles on the same square.
+    structures_data = knoxfiles.read(os.path.join(out_dir, f"{map_name}_structures.json"),
+                                     "the bridges and monuments") or {}
+    for x, y, z, _layer, tile in structures_data.get("tiles") or ():
+        if (z == 0 and tile.startswith("knoxbridge_")
+                and 0 <= y < ground_taken.shape[0] and 0 <= x < ground_taken.shape[1]):
+            ground_taken[y, x] = True
     paths, yard_fences = paint_paths(out_dir, map_name, rows, ground_taken, drives,
                                      porch_lights, fronts=fronts,
                                      structures=yard_structures, region=region,
@@ -2790,7 +2798,7 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
         # Fences go into the project alongside the buildings, but not into the
         # town zones: a fence lot spans its whole cell and would mark it all town.
         job_structures = pool.submit(build_structures, out_dir, map_name, bdir,
-                                       ru_monuments=rus_graves)
+                                     data=structures_data, ru_monuments=rus_graves)
         fence_placements, fence_tiles = job_fences.result()
         population = job_spawn.result() if job_spawn is not None else None
         paper_map = job_paper.result() if job_paper is not None else None

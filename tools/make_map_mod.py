@@ -1002,8 +1002,12 @@ def package(project_dir: str, name: str, mod_id: str,
         # Build/validate before replacing any installed map cells.
         import tempfile
         viewpoint_dem.package_payload(Path(project_dir), terrain_payload)
+        bridge_file = Path(project_dir) / viewpoint_dem.BRIDGE_FILE
+        viewpoint_dem.bridge_profiles(Path(project_dir), bridge_file)
         with tempfile.TemporaryDirectory(dir=project_dir, prefix=".terrain-fit-") as staging:
             stage = Path(staging)
+            if bridge_file.exists():
+                shutil.copyfile(bridge_file, stage / bridge_file.name)
             for source in [terrain_payload, *cells, *extras]:
                 path = Path(source)
                 if path.suffix != ".lotheader" and path.name not in (viewpoint_dem.MAP_FILE, "streets.xml"):
@@ -1097,6 +1101,8 @@ def package(project_dir: str, name: str, mod_id: str,
     spawn_picture = write_spawn_pyramid(project_dir, map_dir)
     if terrain_enabled:
         shutil.copy2(terrain_payload, os.path.join(map_dir, viewpoint_dem.MAP_FILE))
+        if bridge_file.exists():
+            shutil.copy2(bridge_file, os.path.join(map_dir, bridge_file.name))
         shutil.copy2(Path(project_dir) / viewpoint_dem.BAKED_FILE, os.path.join(map_dir, viewpoint_dem.BAKED_FILE))
 
     # Build 42 scans version folders, and each needs its own copy of mod.info —
@@ -1150,7 +1156,9 @@ def package(project_dir: str, name: str, mod_id: str,
     if requires:
         info += f"require={','.join(dict.fromkeys(requires))}\n"
     from knoxbuild.indoor_signs import package_signs
+    from knoxbuild.bridge_assets import package_bridges
     info += package_signs(project_dir, mod_root, cells)
+    info += package_bridges(mod_root, cells)
 
     os.makedirs(os.path.join(mod_root, "42"), exist_ok=True)
     for where in ("", "common", "42"):

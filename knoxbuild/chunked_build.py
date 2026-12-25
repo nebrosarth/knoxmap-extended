@@ -212,6 +212,9 @@ def build_chunked(
     # _knoxdata.json carries the map's country, which each part reads for its regional profile.
     # _zones.json is in lon/lat, so each part projects the hand-drawn zones into its own window.
     sidecars = ["_areas.geojson", "_points.json", "_knoxdata.json", "_zones.json"]
+    structures = knoxfiles.read(os.path.join(out_dir, f"{map_name}_structures.json"),
+                                "the bridges and monuments") or {}
+    structure_tiles = structures.get("tiles") or []
     if apartment_plans:
         # Plans need the same pedestrian network and OSM entrances/shops in
         # each part, with the sub-projector translating them into its window.
@@ -255,6 +258,14 @@ def build_chunked(
             knoxfiles.write(os.path.join(q_dir, f"{q_name}_info.json"), q_info, indent=2)
             knoxfiles.write(os.path.join(q_dir, f"{q_name}_buildings.geojson"),
                             {"type": "FeatureCollection", "features": buckets[qi]})
+            # A bridge crosses part boundaries. Assign each tile to its core
+            # exactly once, expressed relative to that part's padded bitmap.
+            if structure_tiles:
+                local_tiles = [[x - hx0, y - hy0, z, layer, tile]
+                               for x, y, z, layer, tile in structure_tiles
+                               if qx0 <= x < qx0 + qw and qy0 <= y < qy0 + qh]
+                knoxfiles.write(os.path.join(q_dir, f"{q_name}_structures.json"),
+                                {"tiles": local_tiles})
 
             rasters = [
                 (src_bmp, f"{q_name}.bmp", 24),

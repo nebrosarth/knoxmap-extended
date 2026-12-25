@@ -9,10 +9,12 @@ import json
 import os
 import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 from PIL import Image, ImageDraw
-from shapely.geometry import LineString, box
+from shapely.geometry import LineString, Point, box
 
 from generator import pz_colors as C
 from generator import renderer
@@ -119,6 +121,88 @@ class DiagonalBridge(unittest.TestCase):
         self.assertTrue(rails)
         for item in rails:
             self.assertIn(item[3], (structures.RAIL_N, structures.RAIL_W))
+
+
+class LongSpans(unittest.TestCase):
+    def crossing(self, **tags):
+        proj = _proj()
+        road = {"highway": "trunk", "width": "12", "bridge": "yes", **tags}
+        pieces = [OSMFeature(i, "way", road.copy(),
+                             [proj.to_latlon(*a), proj.to_latlon(*b)])
+                  for i, a, b in [(2, (15, 110), (150, 150)), (3, (150, 150), (285, 190))]]
+        return _render([_river(proj, 42, 258), *pieces])
+
+    def test_curved_or_split_highway_has_one_open_deck(self):
+        land, made = self.crossing(lit="yes", maxheight="4")
+        self.assertEqual(made["bridges"], 1)
+        self.assertEqual(made["spans"][0]["clearance"], 5)
+        tiles = made["tiles"]
+        self.assertTrue(any(t.startswith("knoxbridge_rb") and z >= 1 for x, y, z, l, t in tiles))
+        self.assertTrue(any(t.startswith("lighting_outdoor_") for x, y, z, l, t in tiles))
+        self.assertFalse(any(layer == "Floor" for x, y, z, layer, t in tiles))
+        axis = LineString(made["spans"][0]["coords"])
+        for x, y, z, layer, tile in tiles:
+            if z == 0:
+                self.assertGreater(axis.distance(Point(x+.5, y+.5)), 3)
+        for i in range(10, 260):
+            point = axis.interpolate(i)
+            self.assertNotEqual(tuple(land[int(point.y), int(point.x)]), C.WATER)
+
+    def test_mapped_girder_and_unlit_override_the_large_river_default(self):
+        _, made = self.crossing(**{"bridge:structure": "beam", "bridge:colour": "blue",
+                                   "maxheight:below": "6,5 m", "lit": "no"})
+        self.assertEqual(made["spans"][0]["clearance"], 6.5)
+        self.assertTrue(all(z == 0 and t.startswith(("knoxbridge_br", "fencing_"))
+                            for _, _, z, _, t in made["tiles"]))
+
+    def test_package_and_remove_both_views(self):
+        from knoxbuild.bridge_assets import package_bridges, FOLDER
+        from tools.extract_tiles import PackReader
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            header = root / "0_0.lotheader"
+            names = ["knoxbridge_rr36_0", "knoxbridge_rtb6_4", "knoxbridge_rb212e_1"]
+            header.write_text("\n".join(names), encoding="ascii")
+            info = package_bridges(root, [header])
+            media = root / "common/media"
+            pack = next((media / "texturepacks").glob("*.pack"))
+            self.assertIn("pack=" + pack.stem, info)
+            manifest = (media / FOLDER / "package.properties").read_text()
+            reader = PackReader(str(pack))
+            found = set()
+            try:
+                for _, entries, png in reader.pages():
+                    found.update(e[0] for e in entries)
+                    self.assertTrue(png().startswith(b"\x89PNG"))
+            finally:
+                reader.f.close()
+            self.assertEqual(found, set(names))
+            for name in names:
+                self.assertIn(f"bind.{name}={name},", manifest)
+                self.assertTrue((media / FOLDER / "models" / name / "steel.obj").exists())
+            self.assertEqual(package_bridges(root, []), "")
+            self.assertFalse(pack.exists())
+            self.assertFalse((media / FOLDER).exists())
+
+    def test_terrain_profile_uses_world_origin_and_tapers_at_both_ends(self):
+        import struct
+        from knoxdata import viewpoint_dem as dem
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            profile = dict(coords=[[20, 120], [280, 120]], width=12, clearance=8, centre=130)
+            (root / f"{root.name}_structures.json").write_text(json.dumps({"spans": [profile]}))
+            dest = root / dem.BRIDGE_FILE
+            with patch.object(dem, "project_geometry", return_value=(_proj(), "")), \
+                    patch("knoxbuild.placement.project_origin", return_value=(2, 3)):
+                dem.bridge_profiles(root, dest)
+            data = dest.read_bytes()
+            self.assertEqual(data[:4], b"KMB1")
+            samples = {(x*4 - 600, y*4 - 900): (weight, grade)
+                       for x, y, weight, grade in struct.iter_unpack(">iiff", data[36:])}
+            self.assertEqual(samples[148, 120], (1, 0))
+            self.assertLess(samples[36, 120][1], -.9)
+            self.assertGreater(samples[264, 120][1], .9)
+            self.assertNotIn((148, 156), samples)
 
 
 class RailCaps(unittest.TestCase):

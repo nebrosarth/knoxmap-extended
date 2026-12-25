@@ -53,6 +53,7 @@ public final class Bake {
         }
         Object fitted = call(data, "fit", null, source, defaults.get(null), true);
         Object payload = call(data, "fitted", fitted, key);
+        Bridge.liftDecks(call(payload.getClass(), "grid", payload));
         call(file, "write", null, payload, out);
         Object verified = call(file, "read", null, out);
         if (verified == null || (long)call(verified.getClass(), "digest", verified) != key)

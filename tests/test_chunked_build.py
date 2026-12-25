@@ -97,6 +97,10 @@ class QuadrantBuildTests(unittest.TestCase):
 
             # Standalone placement at (0, 0) must not be clobbered to (70, 0) by quadrant sub-builds.
             placement.save(tmp, (0, 0), standalone_flag=True)
+            bridge = "knoxbridge_rv77_0"
+            knoxfiles.write(os.path.join(tmp, "qmap_structures.json"), {
+                "tiles": [[x, y, 2, "Furniture3", bridge]
+                          for x in (599, 600) for y in (599, 600)]})
 
             fence = "fencing_demo_01_0"
             gate = "fixtures_doors_fences_demo_01_0"
@@ -128,6 +132,12 @@ class QuadrantBuildTests(unittest.TestCase):
             self.assertEqual(len(fence_lots), 2)
             self.assertEqual(pieces.count(gate), 1)
             self.assertEqual(pieces.count(fence), 79)
+            lots = list(Path(tmp, "buildings").glob("*_structures_*.tbx"))
+            self.assertEqual(len(lots), 4)
+            for path in lots:
+                pieces = level_tiles(parse_tbx(path.read_text(encoding="utf-8")), 2)
+                self.assertEqual(pieces, {(0, 0): [bridge]})
+                self.assertIn(path.name, Path(tmp, "qmap.pzw").read_text(encoding="utf-8"))
             with open(os.path.join(tmp, FENCE_TILE_DEPENDENCIES), encoding="utf-8") as f:
                 self.assertEqual(json.load(f), {"DemoFences": [fence, gate]})
 

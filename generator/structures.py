@@ -9,8 +9,8 @@ road or railway beneath, reached by ramps of Build 42's sloped tiles
 (ramps_01), which carry players and vehicles. The deck is railed, and stands on
 concrete posts wherever a post does not land in the road below.
 
-A bridge over water alone stays on the ground, as the game's own bridges do,
-and gets railings along the water.
+Water crossings keep their drivable ground surface. Long spans also carry
+steelwork and an independent Viewpoint elevation profile.
 
 Monuments come out as what they are rather than as houses: an arch of stone
 piers with a span across the top, an obelisk or column rising from a plinth, a
@@ -108,13 +108,14 @@ class Plan:
     # (shape, centre line, width) footprints to rail along water; the line and
     # width keep the rails off the deck's ends, which meet the bank.
     water_rails: list = field(default_factory=list)
+    spans: list = field(default_factory=list)
     paving: list = field(default_factory=list)     # polygons to pave on the ground
     piers: list = field(default_factory=list)      # pier decks, to keep water beside
     pier_huts: set = field(default_factory=set)    # (x, y) of buildings on a pier: no rail
     not_buildings: set = field(default_factory=set)  # building ids made monuments
     posts: list = field(default_factory=list)      # (x, y, top level) under decks
     straight: list = field(default_factory=list)   # (rectangle, category) squared bridges
-    # (coords, width, category) decks left at the way's real angle: a bridge
+    # (shape, category) decks left at the way's real angle: a bridge
     # off square over water is cut out of the ground and laid by renderer.
     decks: list = field(default_factory=list)
     bridges: int = 0
@@ -349,6 +350,9 @@ def plan_bridges(buckets: dict, proj, meters_per_tile: float, way_width, plan: P
             if not zones or (not ENABLE_FLYOVERS and water is not None
                              and run.buffer(width / 2).intersects(water)):
                 deck = _squared(run, width)
+                if water is not None and cat in ("road_major", "road_medium", "road_minor"):
+                    from .water_bridges import plan_span
+                    plan_span(plan, run, deck, parts, water, width, meters_per_tile, proj)
                 if deck is not None:
                     # Laid square to the tiles, as the game's own bridges are:
                     # painted along its real angle a bridge over a river was a
@@ -368,7 +372,7 @@ def plan_bridges(buckets: dict, proj, meters_per_tile: float, way_width, plan: P
                     if over_water:
                         for p in parts:
                             plan.cut[id(p[0])] = run.buffer(width / 2 + 6, cap_style=2)
-                        plan.decks.append((list(run.coords), width, cat))
+                        plan.decks.append((run.buffer(width / 2, cap_style=2), cat))
                     plan.water_rails.append((run.buffer(width / 2, cap_style=2), run, width))
                 continue
             if not ENABLE_FLYOVERS:

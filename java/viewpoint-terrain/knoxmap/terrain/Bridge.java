@@ -10,6 +10,8 @@ import java.util.*;
 public final class Bridge {
     public static final String FILE = "knoxmap-heights.bin";
     public static final String BAKED = "knoxmap-relief.bin";
+    private static final String DECKS = "knoxmap-bridges.bin";
+    private static final ThreadLocal<List<Path>> DECK_FILES = new ThreadLocal<>();
     private static final ThreadLocal<Path> PACKAGED = new ThreadLocal<>();
     private static final int GRID_STEP = 4;
     private static final int MAX_NODES = 64_000_000;
@@ -100,6 +102,8 @@ public final class Bridge {
             for (Path path : paths) {
                 directories.add(path.getParent());
                 hashFile(hash, path);
+                Path decks = path.resolveSibling(DECKS);
+                if (Files.isRegularFile(decks)) hashFile(hash, decks);
                 Path roads = path.resolveSibling("streets.xml");
                 if (Files.isRegularFile(roads)) hashFile(hash, roads);
             }
@@ -176,6 +180,7 @@ public final class Bridge {
     }
 
     public static Object[] begin(Object grid, String directory, List<?> headers) {
+        DECK_FILES.remove();
         FITTING.remove();
         Object[] originalArgs = {grid, directory, headers};
         try {
@@ -236,6 +241,8 @@ public final class Bridge {
             }
             Object result = grid.getClass().getConstructor(int.class, int.class, float[].class).newInstance(width, height, values);
             FITTING.set(terrains);
+            DECK_FILES.set(paths.stream().map(p -> p.resolveSibling(DECKS))
+                    .filter(Files::isRegularFile).toList());
             log("Viewpoint fitting grid " + width + "x" + height + ", " + terrains.size() + " KnoxMap map(s)");
             return new Object[]{result, directory, headers};
         } catch (Exception ex) {
@@ -246,6 +253,47 @@ public final class Bridge {
     }
 
     public static void end() { FITTING.remove(); }
+
+    /** Apply after Viewpoint smooths roads and lakes. Its separate water field
+     * stays flat and the camera and vehicles use the same lift as the road. */
+    public static void liftDecks(Object grid) throws ReflectiveOperationException, IOException {
+        List<Path> paths = DECK_FILES.get();
+        DECK_FILES.remove();
+        if (paths == null || paths.isEmpty()) return;
+        int width = number(grid, "width"), height = number(grid, "height");
+        short[] ground = (short[])field(grid, "ground").get(grid);
+        Method water = grid.getClass().getMethod("waterAt", double.class, double.class);
+        Method terrain = grid.getClass().getMethod("metresAt", double.class, double.class);
+        for (Path path : paths) {
+            try (DataInputStream in = new DataInputStream(new BufferedInputStream(Files.newInputStream(path)))) {
+                if (in.readInt() != 0x4b4d4231) throw new IOException("Invalid KMB1 header");
+                while (in.available() > 0) {
+                    double x = in.readFloat(), y = in.readFloat();
+                    float start = (float)terrain.invoke(grid, (double)in.readFloat(), (double)in.readFloat());
+                    float end = (float)terrain.invoke(grid, (double)in.readFloat(), (double)in.readFloat());
+                    float clearance = in.readFloat();
+                    int count = in.readInt();
+                    if (count < 0 || count > MAX_NODES || !(clearance > 0 && clearance <= 100))
+                        throw new IOException("Invalid bridge profile");
+                    float river = (float)water.invoke(grid, x, y);
+                    int target = Math.min(65535, Math.round((river + clearance) * 100));
+                    for (int i = 0; i < count; i++) {
+                        int gx = in.readInt(), gy = in.readInt();
+                        float weight = in.readFloat(), approach = in.readFloat();
+                        if (gx < 0 || gy < 0 || gx >= width || gy >= height
+                                || !(weight >= 0 && weight <= 1 && Math.abs(approach) <= 1))
+                            throw new IOException("Invalid bridge node");
+                        int node = gy * width + gx;
+                        int old = Short.toUnsignedInt(ground[node]);
+                        float bank = approach < 0 ? start : end;
+                        float deck = target + Math.abs(approach) * (bank * 100 - target);
+                        ground[node] = (short)Math.round(old + weight * (deck - old));
+                    }
+                    log("Bridge: " + count + " nodes, water " + river + " m, deck " + target / 100f + " m");
+                }
+            }
+        }
+    }
 
     /** The native ground classifier normally reads a vanilla colour pyramid. */
     public static void overlayGround(Object ground) {
