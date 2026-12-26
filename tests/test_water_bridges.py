@@ -174,6 +174,32 @@ class LongSpans(unittest.TestCase):
                     np.testing.assert_array_equal(start, a)
                     np.testing.assert_array_equal(end, b)
 
+    def test_distant_bridge_uses_world_origin_and_opaque_steel(self):
+        import struct
+        from knoxbuild.bridge_assets import write_distant_bridges, panel_art
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dest = root / "viewpoint-bridge-lod.bin"
+            write_distant_bridges(root, dest)
+            self.assertFalse(dest.exists())
+            tiles = [[12, 34, 1, 0, "knoxbridge_rr36_0"]]
+            (root / f"{root.name}_structures.json").write_text(json.dumps({"tiles": tiles}))
+            with patch("knoxbuild.placement.project_origin", return_value=(2, 3)):
+                write_distant_bridges(root, dest)
+            data = dest.read_bytes()
+            magic, count, code, u, v = struct.unpack_from(">4sB4sHH", data)
+            self.assertEqual((magic, count, code), (b"KBL1", 1, b"rr36"))
+            image, _, _ = panel_art("rr36", 0)
+            self.assertGreaterEqual(image.getpixel((u, v))[3], 254)
+            beams = list(struct.iter_unpack(">c7f", data[13:]))
+            self.assertTrue(beams)
+            for colour, x, y, z, *_ in beams:
+                self.assertEqual(colour, b"r")
+                self.assertAlmostEqual(x, 612.5, delta=10)
+                self.assertAlmostEqual(y, 934.5, delta=10)
+                self.assertGreaterEqual(z, 3)
+
     def test_package_and_remove_both_views(self):
         from knoxbuild.bridge_assets import package_bridges, FOLDER
         from tools.extract_tiles import PackReader

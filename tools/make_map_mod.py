@@ -1103,6 +1103,8 @@ def package(project_dir: str, name: str, mod_id: str,
         shutil.copy2(terrain_payload, os.path.join(map_dir, viewpoint_dem.MAP_FILE))
         if bridge_file.exists():
             shutil.copy2(bridge_file, os.path.join(map_dir, bridge_file.name))
+            from knoxbuild.bridge_assets import write_distant_bridges
+            write_distant_bridges(project_dir, Path(map_dir) / "viewpoint-bridge-lod.bin")
         shutil.copy2(Path(project_dir) / viewpoint_dem.BAKED_FILE, os.path.join(map_dir, viewpoint_dem.BAKED_FILE))
 
     # Build 42 scans version folders, and each needs its own copy of mod.info —

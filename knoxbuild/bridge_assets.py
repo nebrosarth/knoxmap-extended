@@ -166,6 +166,53 @@ def _write_pages(pack, frames):
         file.write(_i(page))
 
 
+def write_distant_bridges(project, destination):
+    """Export the structural members anchored to each actual map square."""
+    import json
+    import struct
+    from knoxbuild.placement import project_origin
+
+    project = Path(project)
+    source = project / f"{project.name}_structures.json"
+    if not source.exists():
+        return
+    rows = json.loads(source.read_text(encoding="utf-8")).get("tiles", ())
+    panels = [row for row in rows if row[4].startswith("knoxbridge_")]
+    if not panels:
+        return
+    origin_cell = project_origin(str(project), project.name)
+    if origin_cell is None:
+        raise ValueError("Build the map before exporting bridge geometry.")
+    ox, oy = (v * 300 for v in origin_cell)
+    with destination.open("wb") as stream:
+        stream.write(b"KBL1")
+        # Sample a painted steel pixel from an existing atlas page per colour.
+        # The distant mesh can share that page without loading OBJ materials.
+        rails = {}
+        for *_, tile in panels:
+            code = tile.split("_")[1]
+            if code[1] == "r":
+                rails.setdefault(code[0], code)
+        stream.write(bytes([len(rails)]))
+        for colour, code in sorted(rails.items()):
+            image, left, top = panel_art(code, 0)
+            pixels = np.asarray(image, dtype=int)
+            error = np.sum((pixels[:, :, :3] - COLOURS[colour]) ** 2, axis=2)
+            error[pixels[:, :, 3] < 254] = 1000000
+            y, x = np.unravel_index(error.argmin(), error.shape)
+            stream.write(struct.pack(">4sHH", code.encode("ascii"), x, y))
+        for x, y, level, _, tile in panels:
+            _, code, number = tile.split("_")
+            index = int(number)
+            # One cap rail per panel at distance. Keep the whole arch silhouette.
+            for a, b, size, material in _members(code, index):
+                if material or size > .4 or (code[1] == "v" and size > .25) or code[0] not in rails:
+                    continue
+                origin = np.array([ox + x + .5, oy + y + .5, level * 3])
+                stream.write(struct.pack(">c7f", code[0].encode("ascii"),
+                                         *(origin + a), *(origin + b), max(.24, size)))
+
+
 def package_bridges(mod_root, cells):
     names = set()
     for path in cells:
