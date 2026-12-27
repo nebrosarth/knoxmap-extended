@@ -1194,6 +1194,8 @@ def _make_one(job: tuple, room_limit: int | None = None) -> tuple:
         problems = _layout_problems(plan, kind, below)
         if site is not None and plan.unplaced_businesses and problems is not None:
             problems["ground-floor venues without a suitable frontage"] = len(plan.unplaced_businesses)
+        from . import districts
+        district = districts.profile(plan, below, kind, settings, seed)
         text = render_tbx(plan, label, style)
         below_text = (basements.render_basement(below, f"{label} basement", style)
                       if below is not None else None)
@@ -1217,7 +1219,8 @@ def _make_one(job: tuple, room_limit: int | None = None) -> tuple:
                 "rooms": len(below.building.rooms)}
     return (len(plan.storeys), len(plan.rooms),
             sum(len(s.furniture) for s in plan.storeys), None,
-            list(plan.escalators), info, problems, plan.entrance_report if site is not None else ())
+            list(plan.escalators), info, problems, plan.entrance_report if site is not None else (),
+            district)
 
 
 # Below this many buildings, starting worker processes costs more than it saves.
@@ -2326,7 +2329,8 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
             cached = old["result"][5] if len(old["result"]) > 5 else None
             mapped_doors = old["result"][6] if len(old["result"]) > 6 else ()
             results[j] = (storeys, rooms, furniture, None,
-                          [tuple(e) for e in escalators], below, cached, mapped_doors)
+                          [tuple(e) for e in escalators], below, cached, mapped_doors,
+                          *old["result"][7:])
         else:
             todo.append(j)
     reused = len(jobs) - len(todo)
@@ -2471,6 +2475,7 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
         finally:
             _write_cache(out_dir, code, kept)
 
+    district_records = []
     basement_counts = {"house": 0, "large": 0, "installation": 0}
     for (fname, label, x0, y0, w, h, fp, px, special, measured, commercial,
          style, mask, real_name), result in zip(decided, results):
@@ -2487,6 +2492,9 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
                                                           west=True))
         p = Placement(f"buildings/{fname}", x0, y0, w, h, levels=storeys)
         placements.append(p)
+        if settings.district_difficulty:
+            district_records.append((fname, x0, y0, w, h, storeys, special or "house",
+                                     result[8] if len(result) > 8 else None))
         if below is not None:
             placements.append(Placement(f"buildings/{below['file']}", x0 + below["dx"],
                                         y0 + below["dy"], below["w"], below["h"],
@@ -2735,9 +2743,12 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
         # Redrawn from the people in the buildings just placed. It replaces the
         # ground-colour one the renderer wrote, at the same path and size, so
         # the WorldEd project picks it up unchanged.
+        from . import districts
+        sites = districts.write(out_dir, map_name, district_records, settings, gun_cache,
+                                proj.width, proj.height)
         spawn_img, pop = build_spawn_map(
             peopled, proj.width, proj.height, info["meters_per_tile"],
-            os.path.join(out_dir, f"{map_name}.bmp"), settings, zoning)
+            os.path.join(out_dir, f"{map_name}.bmp"), settings, zoning, sites)
         knoxfiles.save(spawn_img,
                        os.path.join(out_dir, f"{map_name}_ZombieSpawnMap.bmp"),
                        format="BMP")
@@ -2787,6 +2798,7 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
             "left_out": left_out,
             "layout_audit": audit_report,
             "peopled": peopled,
+            "districts": district_records,
             "outlines": outlines,
             "gunshops": gunshops,
             "stores": stores,

@@ -151,7 +151,7 @@ def _soften(grid: np.ndarray) -> np.ndarray:
 def build_spawn_map(buildings: list[tuple[int, int, np.ndarray, int, str]],
                     map_w: int, map_h: int, metres_per_tile: float,
                     landscape_path: str | None, settings,
-                    zoning=None) -> tuple[Image.Image, dict]:
+                    zoning=None, sites=()) -> tuple[Image.Image, dict]:
     """Spawn map image and a summary, from placed buildings.
 
     `buildings` holds (x0, y0, mask, levels, kind) in tiles.
@@ -195,6 +195,11 @@ def build_spawn_map(buildings: list[tuple[int, int, np.ndarray, int, str]],
         np.add.at(people, (cy, cx), per_tile)
 
     density = (1 - SPILL) * people + SPILL * _soften(people)
+
+    # Apply before water exclusion and the manual zone multiplier and cap.
+    if sites and settings.district_difficulty and settings.district_density:
+        from .districts import field
+        density += field(sites, density.shape, CHUNK) * (settings.district_density / 100) * 8
 
     street_total = 0.0
     if landscape_path and os.path.exists(landscape_path):
@@ -279,9 +284,22 @@ def recount(out_dir: str, settings) -> dict:
         raise FileNotFoundError("generate the buildings first")
     info = knoxfiles.read(os.path.join(out_dir, f"{map_name}_info.json"),
                           "what the map is") or {}
+    sites = ()
+    zoning = None
+    if getattr(settings, "district_difficulty", 0):
+        data = knoxfiles.read(os.path.join(out_dir, f"{map_name}_districts.json"),
+                              "districts", default={})
+        sites = data.get("sites", ())
+        if info.get("bbox"):
+            from generator.renderer import Projector
+            from .zones import Zoning
+            b = info["bbox"]
+            proj = Projector.build(b["south"], b["west"], b["north"], b["east"],
+                                   info["meters_per_tile"], info.get("rotation") or 0.0)
+            zoning = Zoning.load(out_dir, map_name, proj, settings)
     img, summary = build_spawn_map(load_footprints(fp_path), info["width_tiles"],
                                    info["height_tiles"], info["meters_per_tile"],
-                                   os.path.join(out_dir, f"{map_name}.bmp"), settings)
+                                   os.path.join(out_dir, f"{map_name}.bmp"), settings, zoning, sites)
     knoxfiles.save(img, os.path.join(out_dir, f"{map_name}_ZombieSpawnMap.bmp"),
                    format="BMP")
     summary["official"] = [p for p in official_population(out_dir, map_name)

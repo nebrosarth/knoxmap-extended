@@ -1144,7 +1144,12 @@ def package(project_dir: str, name: str, mod_id: str,
     n_pois = write_spawn_selector(project_dir, mod_root, mod_id, name)
     reset_loot = write_reset_loot(mod_root)
     gun_cache = write_gun_cache(project_dir, mod_root, mod_id)
+    from knoxbuild.district_mod import package as package_districts
+    n_districts = package_districts(project_dir, mod_root, mod_id, folder_name(name, mod_id),
+                                   _world_origin_tiles(project_dir))
     extra_names = [os.path.basename(e) for e in extras]
+    if n_districts:
+        extra_names.append(f"district difficulty ({n_districts} sites)")
     if n_spawns:
         extra_names.append(f"spawnpoints.lua ({n_spawns} spawn points)")
     if n_map_features:

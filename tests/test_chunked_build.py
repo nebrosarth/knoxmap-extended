@@ -106,8 +106,11 @@ class QuadrantBuildTests(unittest.TestCase):
                     **profile, "gate_w": gate, "gate_n": gate}},
             })
             with mock.patch.object(chunked_build, "BUILD_CHUNK_MIN_CELLS", 4):
-                rc = build(tmp, settings=Settings.from_dict({"preset": "town", "seed": 42}))
+                rc = build(tmp, settings=Settings.from_dict({"preset": "town", "seed": 42,
+                                                            "district_difficulty": 1}))
             self.assertEqual(rc, 0)
+            districts = json.loads(Path(tmp, "qmap_districts.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(districts["sites"]), 4)
             self.assertEqual(placement.project_origin(tmp, "qmap"), (0, 0))
             self.assertEqual(placement.where_is(tmp, "qmap")["built"], (0, 0))
             self.assertFalse(os.path.exists(os.path.join(tmp, ".quadrants")))
@@ -117,6 +120,8 @@ class QuadrantBuildTests(unittest.TestCase):
             with open(os.path.join(tmp, "qmap_placements.csv"), newline="", encoding="utf-8") as f:
                 rows = list(csv.DictReader(f))
             self.assertEqual(len(rows), 4)
+            self.assertEqual({(s["file"], s["x"], s["y"]) for s in districts["sites"]},
+                             {(r["file"], int(r["tile_x"]), int(r["tile_y"])) for r in rows})
             # Every stitched .tbx file exists in buildings/
             for r in rows:
                 self.assertTrue(os.path.isfile(os.path.join(tmp, "buildings", r["file"])))

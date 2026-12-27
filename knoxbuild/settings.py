@@ -118,6 +118,15 @@ class Settings:
     # has no army checkpoint in it, so the game's rifles - which spawn from
     # army and police loot - may have nowhere at all to appear.
     guaranteed_rifle: int = 1
+    # Opt in for new builds. Each percentage can independently be set to zero.
+    district_difficulty: int = 0
+    district_density: int = 65
+    district_speed: int = 5
+    district_hearing: int = 20
+    district_toughness: int = 25
+    district_loot: int = 80
+    district_corpses: int = 6
+    district_caches: int = 15
     # The most buildings the whole map may hold; 0 is no ceiling at all.
     #
     # A big map paved with houses is a big map nobody wants to cross: the
@@ -344,6 +353,14 @@ LIMITS = {
     "fill_gaps": (0, 1),
     "fill_frontage": (0, 2),
     "guaranteed_rifle": (0, 1),
+    "district_difficulty": (0, 1),
+    "district_density": (0, 100),
+    "district_speed": (0, 100),
+    "district_hearing": (0, 100),
+    "district_toughness": (0, 100),
+    "district_loot": (0, 100),
+    "district_corpses": (0, 100),
+    "district_caches": (0, 100),
     # MIN_ROOM in layout.py is 3, and a building has to hold at least one room
     # plus its walls. MAX_BUILDING_DIMENSION in the reader is 300.
     "min_size": (3, 40),

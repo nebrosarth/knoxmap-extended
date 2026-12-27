@@ -256,6 +256,12 @@ setting is put into an open map with only the steps it needs.
 | **Woodland**, **Parking**, **Room size** | What they say. |
 | **Seed** | The same area and seed always give the same town. |
 
+**Gameplay → Automatic district difficulty** enables an optional, map-local B42
+module. Seven percentages control population, sprinters, hearing, toughness,
+container supplies, corpse drops and hidden caches. Set any to zero to disable
+it. See [settings and multiplayer test notes](docs/DISTRICTS.md). Run **Build →
+Compile → Install** after changing these options.
+
 After **Build**, a **Zombie census** shows the estimated residents, workers and
 zombies. Change the zombie settings and press **Recount** to redraw them in a
 second without rebuilding, then compile again so the game sees the change.

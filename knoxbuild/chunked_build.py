@@ -196,6 +196,7 @@ def build_chunked(
     all_rows: list[dict] = []
     all_left_out: list[dict] = []
     audits: list[dict] = []
+    district_records = []
     all_peopled: list = []
     all_outlines: list = []
     total_split = 0
@@ -367,6 +368,8 @@ def build_chunked(
                         kind=z.kind,
                         tile_x=zx0, tile_y=zy0, width=zx1 - zx0, height=zy1 - zy0,
                     ))
+            for file, x, y, *details in stitch.get("districts", ()):
+                district_records.append((prefix + file, x + hx0, y + hy0, *details))
             for row in stitch.get("rows", ()):
                 all_rows.append({
                     **row,
@@ -400,9 +403,12 @@ def build_chunked(
         )
 
         # Global spawn map, paper map, .pzw, and CSVs.
+        from . import districts
+        sites = districts.write(out_dir, map_name, district_records, settings, gun_cache,
+                                proj.width, proj.height)
         spawn_img, pop = build_spawn_map(
             all_peopled, proj.width, proj.height, info["meters_per_tile"],
-            src_bmp, settings, Zoning.load(out_dir, map_name, proj, settings),
+            src_bmp, settings, Zoning.load(out_dir, map_name, proj, settings), sites,
         )
         knoxfiles.save(spawn_img, os.path.join(out_dir, f"{map_name}_ZombieSpawnMap.bmp"),
                        format="BMP")
